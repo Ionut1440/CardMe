@@ -1,6 +1,6 @@
 'use strict';
 /* CardMe – known brands: [key, name, category, background, text colour, lettering, text on the card if different, code type].
-   The names are written with the app's own lettering; no official logos are used. */
+   The shops' own logos are in logo/ (they belong to their owners and only show whose card it is); a shop without one gets its name in letters. */
 const CARD_CATS = [
   ['super', 'Supermarketuri', 'cumparaturi', '#E8650A'], ['farmacii', 'Farmacii', 'cross', '#2EB87A'], ['moda', 'Modă', 'shirt', '#E84D8A'],
   ['frumusete', 'Frumusețe', 'lipstick', '#D9467A'], ['casa', 'Casă și grădină', 'home', '#B7791F'], ['electro', 'Electronice', 'plug', '#3478F6'],
@@ -45,13 +45,16 @@ const BRANDS = [
   ['animax', 'Animax', 'animale', '#E2001A', '#fff', 'heavy', 'animax'], ['maxipet', 'Maxi Pet', 'animale', '#0072BC', '#fff', 'heavy'],
   ['flyingblue', 'Flying Blue', 'calatorii', '#0A1E5E', '#fff', 'heavy'], ['milesmore', 'Miles & More', 'calatorii', '#0B2341', '#fff', 'heavy'],
 ].map(([key, name, cat, bg, fg, st, mark, fmt]) => ({ key, name, cat, bg, fg, st, mark: mark || name, fmt: fmt || '' }));
+// shops with a logo file; the colour is the tile behind it when it isn't white
+const LOGOS = new Set('5togo altex animax annabella auchan bodyshop bricodepot burgerking ca calzedonia carrefour catena ccc cinemacity cineplexx decathlon dedeman deichmann diverta dm dona douglas drmax emag flanco helpnet hervis hm hornbach humanic humanitas ikea intersport intimissimi jumbo jysk kaufland kfc ladoipasi leroymerlin lidl lukoil mcdonalds mega metro milesmore minifarm mobexpert mol newyorker noriel notino officeshoes omv otter peekcloppenburg penny pepco petrom profi reserved rituals rompetrol ropharma selgros sephora smyk socar springfarma starbucks takko tedscoffee tei tezyo waikiki worldclass xxxlutz yvesrocher'.split(' '));
+const LOGO_BG = { ikea: '#0058AB', jysk: '#034694', lidl: '#0050AA', metro: '#014171', officeshoes: '#000', penny: '#CD1414' };
 const brandOf = k => BRANDS.find(b => b.key === k);
 
 // the supermarkets of the "Oferte" tab; card = what the offer needs
 const STORES = [
   { key: 'kaufland', name: 'Kaufland', card: 'Cu Kaufland Card' }, { key: 'lidl', name: 'Lidl', card: 'Cu Lidl Plus' },
   { key: 'penny', name: 'Penny', card: 'Cu PENNY Card' }, { key: 'auchan', name: 'Auchan', card: '' },
-  { key: 'mega', name: 'Mega Image', card: '', site: 'https://www.mega-image.ro/' }, { key: 'carrefour', name: 'Carrefour', card: '', leaflet: true },
+  { key: 'mega', name: 'Mega Image', card: 'Cu cardul Connect' }, { key: 'carrefour', name: 'Carrefour', card: '', leaflet: true },
   { key: 'ladoipasi', name: 'La Doi Pași', card: 'Doar prin aplicația LaDoiPași' },
 ];
 const storeOf = k => STORES.find(s => s.key === k);

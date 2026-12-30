@@ -11,7 +11,7 @@
 .wm.serif { font-family: Georgia, "Times New Roman", serif; font-weight: 700; }
 .wm.wide { font-weight: 600; letter-spacing: 1.5px; }
 /* cards grid */
-.cgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ctile { position: relative; aspect-ratio: 1.62; border-radius: 18px; display: grid; place-items: center; padding: 26px 10px 16px; font-size: 22px; box-shadow: var(--shadow), inset 0 0 0 .5px rgba(128,128,128,.28);
   transition: transform .2s cubic-bezier(.3,1.3,.5,1); touch-action: pan-y; width: 100%; }
 .ctile:active { transform: scale(.97); }
@@ -20,7 +20,7 @@
 .ctile .nocode { position: absolute; bottom: 8px; left: 8px; right: 8px; font-size: 12px; font-weight: 700; text-align: center; opacity: .9; }
 .ctile.lifted { z-index: 5; transition: none; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
 .ctile:last-child:nth-child(odd) { grid-column: 1 / -1; aspect-ratio: auto; min-height: 104px; }
-@media (min-width: 600px) { .cgrid { grid-template-columns: repeat(3, 1fr); } .ctile:last-child:nth-child(odd) { grid-column: auto; min-height: 0; aspect-ratio: 1.62; } }
+@media (min-width: 600px) { .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ctile:last-child:nth-child(odd) { grid-column: auto; min-height: 0; aspect-ratio: 1.62; } }
 /* filters that fill their rows */
 .fgrid { display: grid; gap: 8px; margin-bottom: 12px; }
 .fbtn { min-height: 42px; padding: 6px 6px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; font-weight: 650; line-height: 1.15; display: flex; align-items: center; justify-content: center; gap: 7px; text-align: center; }
@@ -74,7 +74,7 @@
 .brow .bt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .quick { display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); padding: 4px 6px 4px 14px; margin-bottom: 12px; }
 .quick input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 10px 0; font-size: 16px; }
-.quick button { flex: none; width: 34px; height: 34px; border-radius: 17px; background: var(--accent); color: #fff; display: grid; place-items: center; }
+.quick button { padding: 0; flex: none; width: 34px; height: 34px; border-radius: 17px; background: var(--accent); color: #fff; display: grid; place-items: center; }
 .quick button .glyph { width: 20px; height: 20px; }
 .btnrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
 .btn .glyph { width: 20px; height: 20px; }
@@ -130,3 +130,12 @@
 .more { height: 1px; }
 .panel-head .t { white-space: normal; }
 .shareqr { background: #fff; border-radius: 20px; padding: 20px; display: grid; place-items: center; } .shareqr svg { width: min(78vw, 330px); height: auto; shape-rendering: crispEdges; }
+/* shop logos */
+.lg { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
+.ctile .lg { max-width: 78%; height: 62px; width: 100%; }
+.sbtn .lg { width: 100%; height: 34px; max-width: 88%; }
+.stile .lg { width: 100%; height: 36px; max-width: 92%; }
+.stag:has(.lg) { padding: 2px 5px; vertical-align: middle; } .stag .lg { height: 15px; width: auto; max-width: 74px; }
+.ocard .oh .lg { height: 64px; width: 100%; max-width: 220px; }
+.ocard .oh:has(.lg) { border-bottom: 1px solid #E5E5EA; }
+.brand > span:last-child { color: var(--text); }

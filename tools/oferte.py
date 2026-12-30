@@ -232,6 +232,9 @@ def unit_price(t):
     m = re.search(r'\b(100|1)\s*(kg|g|l|ml)\s*=\s*(\d+[.,]\d+)', t, re.I)
     if m:
         return float(m[3].replace(',', '.')) * 1000 / (int(m[1]) * MUL[m[2].lower()])
+    m = re.search(r'(\d+[.,]\d+)\s*LEI/\s*(KG|L)\b', t)
+    if m:
+        return float(m[1].replace(',', '.'))
     m = re.search(r'pre[tțţ]\s*/\s*(kg|l)\s+(\d+[.,]\d+)', t, re.I)
     return float(m[2].replace(',', '.')) if m else None
 
@@ -292,7 +295,7 @@ def text_blocks(spans_, dx, up, down, is_name, stop=False):
             b = {'box': tuple(box), 'nm': [], 'det': []}
             blocks.append(b)
         b['nm' if bold else 'det'].append(t)
-    return [{'box': b['box'], 'name': title_case(ws(' '.join(b['nm']))), 'text': ' \n '.join(b['det'])} for b in blocks if b['nm']]
+    return [{'box': b['box'], 'nm': b['nm'], 'name': title_case(ws(' '.join(b['nm']))), 'text': ' \n '.join(b['det'])} for b in blocks if b['nm']]
 
 
 def dates_ro(t, year_from):
@@ -399,6 +402,94 @@ def ladoipasi():
     return out, link
 
 
+# ---------- Mega Image: the shop's own weekly leaflet on Publitas (their website refuses programs) ----------
+def mega(pdf=None):
+    import pymupdf
+    link = 'https://view.publitas.com/mega-image'
+    if not pdf:
+        m = re.search(r'"downloadPdfUrl":"([^"]+\.pdf)', text(link))
+        pdf = get(m[1], 180)
+    doc = pymupdf.open(stream=pdf, filetype='pdf')
+
+    def period(t):
+        m = re.search(r'(\d\d)\.(\d\d)(?:\.(\d{4}))?\s*[-–]\s*(\d\d)\.(\d\d)\.(\d{4})', t)
+        if not m:
+            return None
+        y = m[3] or (str(int(m[6]) - 1) if m[2] > m[5] else m[6])
+        return f'{y}-{m[2]}-{m[1]}', f'{m[6]}-{m[5]}-{m[4]}'
+    out = []
+    for pi, page in enumerate(doc):
+        sp = list(dict.fromkeys(spans(page)))
+        foot = next((period(s[3]) for s in sp if s[3].startswith('Produsele prezentate') and period(s[3])), None) or period(page.get_text())
+        if not foot:
+            continue
+        prices = []
+        pic = page.get_pixmap(dpi=72)
+
+        def connect(box):                              # the green "connect" card drawn right next to the price: only with the shop's card
+            x0, y0, x1, y1 = (int(v) for v in (box[2] + 4, box[1], box[2] + 34, box[3] - (box[3] - box[1]) * .3))
+            px = [pic.pixel(x, y)[:3] for x in range(max(0, x0), min(pic.width, x1)) for y in range(max(0, y0), min(pic.height, y1))]
+            return sum(1 for r, g_, b in px if g_ > 120 and 20 < r < 130 and g_ - r > 45 and 0 <= b - r < 70 and g_ - b > 25) > 150
+        ints = [s for s in sp if s[1] > 22 and 'Bebas' in s[2] and re.fullmatch(r'\d{1,3}', s[3])]
+        for a in ints:
+            h = a[1]
+            d = [s for s in sp if 'Bebas' in s[2] and re.fullmatch(r'\d\d', s[3]) and .4 * h < s[1] < .75 * h and -3 < s[0][0] - a[0][2] < 6 and abs(s[0][1] - a[0][1]) < h * .3]
+            if len(d) != 1:
+                continue
+            box = union(a[0], d[0][0])
+            near = [s for s in sp if s[1] < 11 and gap(s[0], box) < 9]
+            old = [num(s[3]) for s in near if re.fullmatch(r'\d+,\d\d', s[3]) and s[0][3] < a[0][1] + h * .45]
+            per = [s[3] for s in near if re.match(r'LEI/', s[3]) and s[0][1] > a[0][1] + h * .4]
+            pct = [int(s[3][1:]) for s in sp if re.fullmatch(r'-\d\d', s[3]) and gap(s[0], box) < 30]
+            prices.append({'box': box, 'k': connect(box), 'p': float(a[3] + '.' + d[0][3]), 'old': old[0] if len(old) == 1 else None, 'pct': pct,
+                           'per': per[0] if per else '', 'note': ' '.join(s[3] for s in sp if re.match(r'\d+,\d\d LEI/(KG|L)\b', s[3]) and s[1] < 11 and gap(s[0], box) < 22 and s[0][1] > a[0][1] + h * .6 and s[0][0] < box[2] + 12)})
+        lines = [s for s in sp if 'Bebas' in s[2] and 7.6 < s[1] < 12 and re.search(r'[A-ZĂÂÎȘȚ]{2}|^\d+(?:[.,]\d+)?\s*(?:G|L)$', s[3]) and 'LEI/' not in s[3]]
+        # "cheaper only when two are bought": the price nearest to that note is left out
+        two = [min(prices, key=lambda q: gap(s[0], q['box'])) for s in sp if 'AL DOILEA' in s[3] and prices]
+        prices = [q for q in prices if not any(q is w for w in two)]
+
+        def orphan(n):                                 # only continues a line above it
+            b = n['box']
+            return any(-4 < b[1] - s[0][3] < 5 and s[0][0] < b[2] and s[0][2] > b[0] and s[0][1] < b[1] - 3 and s[0][0] < b[0] - 1 for s in lines)
+        left = text_blocks(lines, 14, -5, 4, lambda f: True)
+        names = [n for n in left if not orphan(n)]
+        flip = [((-s[0][2], s[0][1], -s[0][0], s[0][3]), *s[1:]) for s in lines]
+        for n in text_blocks(flip, 3, -5, 4, lambda f: True):      # texts lined up on the right
+            n['box'] = (-n['box'][2], n['box'][1], -n['box'][0], n['box'][3])
+            if len(n['nm']) > 1 and any(orphan(x) and gap(x['box'], n['box']) == 0 for x in left):
+                names = [x for x in names if gap(x['box'], n['box']) > 0] + [n]
+        for n in names:
+            own = [s for s in lines if s[0][0] >= n['box'][0] - 1 and s[0][2] <= n['box'][2] + 1 and s[0][1] >= n['box'][1] - 1 and s[0][3] <= n['box'][3] + 1]
+            own.sort(key=lambda s: s[0][1])
+            n['text'] = ' '.join(s[3] for s in own)
+            first = own[0][3].split(',')[0] if own else ''
+            nm = re.sub(r"([’'])S\b", r'\1s', first.title()) + (own[0][3][len(first):].lower() if own else '') + ' ' + ' '.join(s[3] for s in own[1:]).lower()
+            nm = re.sub(r'\b(Și|De|Cu|Din|La|Pe|În)\b(?!^)', lambda m: m[0].lower() if m.start() else m[0], ws(nm))
+            n['name'] = re.sub(r'\bcal\. ?i\b', 'calitatea I', re.sub(r'\s*/\s*', '/', nm), flags=re.I).strip(' ,/')
+        names = [n for n in names if re.search(r'[^\W\d]{3}', n['name']) and not re.search(r'achizi|produselor|promo[tț]i|articole|cump[aă]rat|excep[tț]|al doilea|doar cu card', n['name'], re.I)]
+        for n, p, sure in pair(names, prices, 95, 70):
+            here = gap(n['box'], p['box'])             # its own price is one of those left out
+            if any(gap(n['box'], q['box']) < here for q in two):
+                continue
+            fits = [q for q in prices if q is not p and unit_price(q['note']) and gap(n['box'], q['box']) < here * 2 + 10
+                    and any(abs(unit_price(q['note']) * v / 1000 - q['p']) <= .02 for v in quantities(n['text']))]
+            if fits:                                   # two prices suit the same size (two wines of 0.75 l): not certain
+                continue
+            old = p['old']
+            if old and p['pct'] and not any(abs(100 * (1 - p['p'] / old) - c) < 1.6 for c in p['pct']):
+                old = None
+            f, t = foot
+            for s in sp:                               # a different period printed next to this price
+                v = 5 < s[1] < 8 and s[3].startswith('ÎNTRE') and gap(s[0], p['box']) < 60 and period(s[3])
+                if v and not any(gap(s[0], q['box']) < gap(s[0], p['box']) for q in prices):
+                    f, t = v
+            out.append(item(f'm{f}-{pi + 1}-{len(out)}', n['name'], p['p'], 'kg' if 'KG' in p['per'] else '', old, p['k'], None, f, t, '', '', link, pi + 1))
+            if old and p['pct']:
+                out[-1]['d'] = min(p['pct'], key=lambda c: abs(c - out[-1].get('d', 0)))
+            out[-1]['_sure'] = sure
+    return out, link
+
+
 # ---------- Carrefour: the leaflet has product names, but not which price belongs to which -> pages to look through ----------
 def carrefour():
     src = html.unescape(text('https://carrefour.ro/corporate/cataloage/'))
@@ -421,7 +512,7 @@ def carrefour():
     return cats, 'https://carrefour.ro/corporate/cataloage'
 
 
-STORES = {'kaufland': kaufland, 'lidl': lidl, 'penny': penny, 'auchan': auchan, 'ladoipasi': ladoipasi, 'carrefour': carrefour}
+STORES = {'kaufland': kaufland, 'lidl': lidl, 'penny': penny, 'auchan': auchan, 'ladoipasi': ladoipasi, 'mega': mega, 'carrefour': carrefour}
 
 
 def run(key):

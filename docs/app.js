@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.0';
+const VERSION = '1.1';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-151426';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-153952';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -57,10 +57,11 @@ const basketOf = k => (db.baskets[k] ||= []);
 const catOf = k => CARD_CATS.find(c => c[0] === k) || CARD_CATS[CARD_CATS.length - 1];
 function look(c) {   // how a card (or a brand / store) looks
   const b = brandOf(c.brand || c.key);
+  if (b && LOGOS.has(b.key)) return { bg: LOGO_BG[b.key] || '#fff', fg: LOGO_BG[b.key] ? '#fff' : '#3A3A3E', logo: b.key, mark: b.name };
   if (b) return { bg: b.bg, fg: b.fg, st: b.st, mark: c.name && c.name !== b.name ? c.name : b.mark };
   return { bg: c.color || '#5F7286', fg: '#fff', st: 'heavy', mark: c.name || '' };
 }
-const mark = c => { const l = look(c); return `<span class="wm ${l.st}">${esc(l.mark)}</span>`; };
+const mark = c => { const l = look(c); return l.logo ? `<img class="lg" src="logo/${l.logo}.webp" alt="${esc(l.mark)}" draggable="false">` : `<span class="wm ${l.st}">${esc(l.mark)}</span>`; };
 const tileStyle = c => { const l = look(c); return `background:${l.bg};color:${l.fg}`; };
 const iconBox = (glyph, color) => `<div class="caticon gl-${iconStyle()}" style="--c:${color}">${glyphSvg(glyph, iconStyle())}</div>`;
 
@@ -187,7 +188,7 @@ function fillPhotos(root) { root.querySelectorAll('img[data-photo]').forEach(asy
 // ---------- offers ----------
 const offers = { items: [], byId: new Map(), meta: {}, catalogs: [], loaded: false, at: 0 };
 async function loadOffers() {
-  const res = await Promise.all(STORES.filter(s => !s.site).map(async s => {
+  const res = await Promise.all(STORES.map(async s => {
     try { const r = await fetch(`oferte/${s.key}.json`); return r.ok ? [s.key, await r.json()] : null; } catch (e) { return null; }
   }));
   if (!res.some(Boolean)) { offers.loaded = true; if (ui.tab !== 'cards') render(); return; }
@@ -251,7 +252,7 @@ function screenCards() {
     ? `<div class="seg">${[['', 'Toate'], ...cats].map(c => `<button class="${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`
     : fullRows(cats.map(c => `<button class="fbtn ${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${g(c[2])}<span>${c[1]}</span></button>`));
   return mainHead('Carduri', `<button class="iconbtn fill" data-act="new" aria-label="Card nou">${ICON.plus}</button>`) + filt
-    + (list.length ? `<div class="cgrid">${list.map(c => `<button class="ctile" data-act="card" data-id="${c.id}" style="${tileStyle(c)}"><span class="cg">${g(c.icon || catOf(c.cat)[2])}</span>${mark(c)}${c.code ? '' : '<span class="nocode">Fără cod</span>'}</button>`).join('')}</div>`
+    + (list.length ? `<div class="cgrid">${list.map(c => `<button class="ctile" data-act="card" data-id="${c.id}" style="${tileStyle(c)}"><span class="cg">${g(c.icon || catOf(c.cat)[2])}</span>${mark(c)}${c.code ? (look(c).logo && c.name !== look(c).mark ? `<span class="nocode">${esc(c.name)}</span>` : '') : '<span class="nocode">Fără cod</span>'}</button>`).join('')}</div>`
       : emptyHtml('carduri', 'Niciun card', `<div class="btnrow"><button class="btn" data-act="scan-any">${g('scan')}Scanează</button><button class="btn light" data-act="photo-any">${g('image')}Din poză</button></div>`));
 }
 function screenOffers() {
@@ -259,7 +260,6 @@ function screenOffers() {
   if (!offers.loaded) return h + emptyHtml('raion', 'Se încarcă ofertele');
   h += fullRows(STORES.map(s => `<button class="sbtn ${ui.store === s.key ? 'on' : ''}" data-act="store" data-v="${s.key}" style="${tileStyle(s)}">${mark(s)}</button>`), 'sgrid' + (ui.store ? ' some' : ''), 2);
   const s = storeOf(ui.store);
-  if (s?.site) return h + `<div class="empty">${g('raion')}<b>Ofertele Mega Image sunt doar pe site-ul lor</b><div class="btnrow" style="grid-template-columns:1fr"><a class="btn" style="text-decoration:none" href="${s.site}" target="_blank" rel="noopener">Deschide mega‑image.ro</a></div></div>${quickHtml('mega')}`;
   if (s?.leaflet) {
     const cs = offers.catalogs;
     if (!cs.length) return h + emptyHtml('raion', 'Niciun catalog acum');
@@ -319,7 +319,7 @@ function usedSpace() {
 }
 function screenSettings() {
   const th = themePref(), st = iconStyle(), link = (act, glyph, label, red) => `<button class="linkrow" data-act="${act}" ${red ? 'style="color:var(--red)"' : ''}>${g(glyph)}${label}</button>`;
-  const upd = STORES.map(s => { const m = offers.meta[s.key]; return `<div class="kv"><span>${s.name}</span><span>${s.site ? 'Doar pe site-ul lor' : m ? `${dayText(m.updated.slice(0, 10)).replace(/^./, c => c.toUpperCase())}, ${m.updated.slice(11, 16)}` : 'Indisponibil'}</span></div>`; }).join('');
+  const upd = STORES.map(s => { const m = offers.meta[s.key]; return `<div class="kv"><span>${s.name}</span><span>${m ? `${dayText(m.updated.slice(0, 10)).replace(/^./, c => c.toUpperCase())}, ${m.updated.slice(11, 16)}` : 'Indisponibil'}</span></div>`; }).join('');
   return mainHead('Setări', '') + `<div class="sec-title">Aspect</div><div class="group"><div class="setrow2"><b>Temă</b><div class="seg">${[['auto', 'Automat'], ['light', 'Luminos'], ['dark', 'Întunecat']].map(([k, l]) => `<button class="${th === k ? 'on' : ''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div></div>
     <div class="setrow2"><b>Iconițe</b><div class="iconpick2">${ICON_STYLES.map(([k, l]) => `<button class="${st === k ? 'on' : ''}" data-act="icons" data-v="${k}"><div class="caticon gl-${k}" style="--c:var(--accent)">${glyphSvg('raion', k)}</div>${l}</button>`).join('')}</div></div></div>
     ${isStandalone() ? '' : `<div class="sec-title">Instalare</div><div class="group">${link('install', 'install', 'Pune pe ecranul telefonului')}</div>`}
@@ -798,6 +798,19 @@ document.addEventListener('pointercancel', endHold);
 (function restore() {   // after an automatic update, come back to the same screen
   try { const s = JSON.parse(sessionStorage.getItem('cardme.ui') || 'null'); sessionStorage.removeItem('cardme.ui'); if (s) { Object.assign(ui, s.ui); setTimeout(() => scroller().scrollTo(0, s.y || 0), 60); } } catch (e) { /* ignore */ }
 })();
+// a personal link brings the cards along (the part after # never leaves the phone). Each link is used once, so deleted cards stay deleted.
+function cardsFromLink() {
+  const m = location.hash.match(/^#c=([\w-]+)$/);
+  if (!m) return;
+  try {
+    if (localStorage.getItem('cardme.link') === m[1]) return;
+    const n = unpackCards(MOVE + new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+    localStorage.setItem('cardme.link', m[1]);
+    if (n) setTimeout(() => toast(n === 1 ? 'Un card adăugat' : count(n, 'card adăugat', 'carduri adăugate')), 500);
+  } catch (e) { toast('Linkul nu e complet'); }
+}
+cardsFromLink();
+window.addEventListener('hashchange', () => { cardsFromLink(); render(); });
 save();
 render();
 loadOffers();

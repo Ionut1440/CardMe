@@ -20,7 +20,10 @@
   <meta name="apple-mobile-web-app-title" content="CardMe">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    // opened through a personal link (cards after #): no manifest, so the home-screen icon keeps the whole link and starts with the cards
+    if(!/^#c=/.test(location.hash))document.write('<link rel="manifest" href="manifest.webmanifest">');
+  </script>
   <link rel="stylesheet" href="baza.css">
   <link rel="stylesheet" href="cardme.css">
 </head>

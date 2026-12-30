@@ -1,7 +1,8 @@
 // Offline support: network first (updates show up right away), the saved copy when offline.
-const CACHE = 'cardme-v1';
+const CACHE = 'cardme-v2';
 const FILES = ['./', 'index.html', 'baza.css', 'cardme.css', 'app.js', 'gesturi.js', 'marci.js', 'icons.js', 'manifest.webmanifest',
-  'vendor/zxing.js', 'vendor/zxing_full.wasm', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'vendor/zxing.js', 'vendor/zxing_full.wasm', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  ...'5togo altex animax annabella auchan bodyshop bricodepot burgerking ca calzedonia carrefour catena ccc cinemacity cineplexx decathlon dedeman deichmann diverta dm dona douglas drmax emag flanco helpnet hervis hm hornbach humanic humanitas ikea intersport intimissimi jumbo jysk kaufland kfc ladoipasi leroymerlin lidl lukoil mcdonalds mega metro milesmore minifarm mobexpert mol newyorker noriel notino officeshoes omv otter peekcloppenburg penny pepco petrom profi reserved rituals rompetrol ropharma selgros sephora smyk socar springfarma starbucks takko tedscoffee tei tezyo waikiki worldclass xxxlutz yvesrocher'.split(' ').map(k => `logo/${k}.webp`)];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
