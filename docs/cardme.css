@@ -155,3 +155,4 @@ h1 .stile { width: 66px; height: 42px; }
 .atitle { text-align: center !important; text-wrap: balance; }
 .preview { display: grid; justify-items: center; }
 .barrow.one { grid-template-columns: 1fr; }
+.sl-title:not(:first-child) { margin-top: 22px; }

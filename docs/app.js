@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.7';
+const VERSION = '1.8';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-163104';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-163241';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -64,7 +64,7 @@ function fix(d) {
   d.baskets = d.baskets || {};
   d.trash = (d.trash || []).filter(t => Date.now() - t.at < TRASH_DAYS * 864e5);
   d.settings = d.settings || {};
-  d.recent = d.recent || [];
+  d.recents = d.recents || { offers: d.recent || [] }; delete d.recent;   // recent searches, separate for each screen
   return d;
 }
 function save() {
@@ -247,7 +247,7 @@ function offerRow(x, showStore) {
 // ---------- screens ----------
 function mainHead(title, right) {
   return `<div class="mainhead"><div class="hrow"><h1>${esc(title)}</h1><div class="right">${right || ''}</div></div>
-    <div class="sbar"><label class="sfield">${ICON.search}<input id="gsearch" type="search" placeholder="Caută" autocomplete="off" autocorrect="off" enterkeyhint="search" value="${esc(ui.searchQ)}"></label>
+    <div class="sbar"><label class="sfield">${ICON.search}<input id="gsearch" type="search" placeholder="${SEARCH_HINT[ui.tab] || 'Caută'}" autocomplete="off" autocorrect="off" enterkeyhint="search" value="${esc(ui.searchQ)}"></label>
       <button class="scancel" data-act="search-cancel">Anulează</button></div></div><div class="screen-body">`;
 }
 const emptyHtml = (glyph, title, extra = '') => `<div class="empty">${g(glyph)}<b>${title}</b>${extra}</div>`;
@@ -255,7 +255,7 @@ const emptyHtml = (glyph, title, extra = '') => `<div class="empty">${g(glyph)}<
 const addedAt = c => parseInt(String(c.id).slice(0, 8), 36) || 0;   // the id starts with the moment the card was added
 const CARD_SORTS = {
   own: ['Ordinea mea', () => 0], az: ['Alfabetic', (a, b) => a.name.localeCompare(b.name, 'ro')],
-  new: ['Data adăugării', (a, b) => addedAt(b) - addedAt(a)], use: ['Cele mai folosite', (a, b) => (b.uses || 0) - (a.uses || 0)],
+  new: ['Data adăugării', (a, b) => addedAt(b) - addedAt(a)], use: ['Cele mai utilizate', (a, b) => (b.uses || 0) - (a.uses || 0)],
 };
 const cardSort = () => (CARD_SORTS[db.settings.cardSort] ? db.settings.cardSort : 'own');
 function screenCards() {
@@ -352,6 +352,11 @@ const S_FILTERS = [
   ['half', 'Reduceri peste 50%', x => (x.d || 0) >= 50], ['last', 'Expiră azi sau mâine', x => x.t && x.t <= iso(new Date(Date.now() + 864e5))], ['card', 'Preț doar cu card', x => x.k], ['cheap', 'Sub 5 RON', x => x.p < 5],
 ].map(([k, label, fn]) => ({ k, label, items: () => offers.items.filter(x => running(x) && fn(x)).sort(SORTS.d[1]) }));
 const cardRow = c => `<button class="brow" data-act="card" data-id="${c.id}"><span class="stile" style="${tileStyle(c)}">${mark(c)}</span><span class="bn">${esc(c.name)}<small>${catOf(c.cat)[1]}</small></span><span class="chev">${ICON.chev}</span></button>`;
+// each screen searches its own things; Settings, which has none, searches everything
+const inScope = k => ui.tab === k || ui.tab === 'settings';
+const recents = () => (db.recents[ui.tab] ||= []);
+const SEARCH_HINT = { cards: 'Caută un card', offers: 'Caută o ofertă', baskets: 'Caută în coșuri' };
+const basketHits = ok => STORES.map(st => { const l = basketOf(st.key).filter(b => ok(b, st)); return l.length ? `<div class="sl-title">${st.name}</div><div class="group">${l.map(b => basketRow(st.key, b)).join('')}</div>` : ''; }).join('');
 const LIM = 80;
 const offerGroup = l => `<div class="group">${l.slice(0, LIM).map(x => offerRow(x, true)).join('')}</div>${l.length > LIM ? `<div class="footnote">Primele ${LIM} din ${f0.format(l.length)}</div>` : ''}`;
 function searchLayerHtml() {
@@ -361,22 +366,26 @@ function searchLayerHtml() {
   }
   const words = norm(ui.searchQ).split(/\s+/).filter(Boolean);
   if (words.length) {
-    const byName = bestNames(db.cards, ui.searchQ), cs = [...byName, ...db.cards.filter(c => !byName.includes(c) && words.every(w => norm(catOf(c.cat)[1] + ' ' + (c.note || '')).includes(w)))];
-    const more = bestNames(BRANDS.filter(b => !db.cards.some(c => c.brand === b.key)), ui.searchQ).slice(0, 5);
+    const byName = inScope('cards') ? bestNames(db.cards, ui.searchQ) : [], cs = !inScope('cards') ? [] : [...byName, ...db.cards.filter(c => !byName.includes(c) && words.every(w => norm(catOf(c.cat)[1] + ' ' + (c.note || '')).includes(w)))];
+    const more = !inScope('cards') ? [] : bestNames(BRANDS.filter(b => !db.cards.some(c => c.brand === b.key)), ui.searchQ).slice(0, 5);
     const score = x => (x.q.startsWith(words[0]) ? 2 : new RegExp('(^|[^a-z])' + words[0].replace(/[^a-z0-9]/g, '.')).test(x.q) ? 1 : 0);
     const all = tight(ui.searchQ);
-    let hits = offers.items.filter(x => words.every(w => (w.length < 3 ? (' ' + x.q).includes(' ' + w) : x.q.includes(w))) || (all.length > 3 && x.z.includes(all)));
-    if (!hits.length) hits = offers.items.filter(x => words.every(w => (w.length > 2 && x.q.includes(w)) || x.q.split(/[^a-z0-9]+/).some(v => near(v, w))));
+    const pool = inScope('offers') ? offers.items : [];
+    let hits = pool.filter(x => words.every(w => (w.length < 3 ? (' ' + x.q).includes(' ' + w) : x.q.includes(w))) || (all.length > 3 && x.z.includes(all)));
+    if (!hits.length) hits = pool.filter(x => words.every(w => (w.length > 2 && x.q.includes(w)) || x.q.split(/[^a-z0-9]+/).some(v => near(v, w))));
     const os = hits.sort((a, b) => running(b) - running(a) || score(b) - score(a) || (b.d || 0) - (a.d || 0));
+    const shops = bestNames(STORES, ui.searchQ, 3);
+    const inB = (b, st) => shops.includes(st) || words.every(w => { const q = norm(b.n); return (w.length < 3 ? (' ' + q).includes(' ' + w) : q.includes(w)) || q.split(/[^a-z0-9]+/).some(v => near(v, w)); });
     const part = (title, html) => (html ? `<div class="sl-title">${title}</div>${html}` : '');
     return part('Carduri', cs.length && `<div class="group">${cs.map(cardRow).join('')}</div>`)
       + part('Card nou', more.length && `<div class="group">${more.map(brandRow).join('')}</div>`)
-      + part('Oferte', os.length && offerGroup(os)) || emptyHtml('search', 'Nimic găsit');
+      + part('Oferte', os.length && offerGroup(os)) + (inScope('baskets') ? basketHits(inB) : '') || emptyHtml('search', 'Nimic găsit');
   }
-  const chips = S_FILTERS.map(f => [f, f.items().length]).filter(x => x[1]);
+  const chips = inScope('offers') ? S_FILTERS.map(f => [f, f.items().length]).filter(x => x[1]) : [], rec = recents();
   return (chips.length ? `<div class="sl-in"><div class="sl-title">Sugestii</div><div class="sl-chips">${chips.map(([f, n]) => `<button data-act="sugg" data-v="${f.k}">${f.label} <b>${f0.format(n)}</b></button>`).join('')}</div></div>` : '')
-    + (db.recent.length ? `<div class="sl-in" style="--i:1"><div class="sl-head"><span>Căutări recente</span><button data-act="recent-clear">Șterge tot</button></div><div class="group">${db.recent.map((t, i) => `<div class="sl-recent" data-act="recent" data-v="${esc(t)}"><span class="sl-ico">${g('ora')}</span><span class="sl-txt">${esc(t)}</span><button class="sl-x" data-act="recent-del" data-i="${i}" aria-label="Șterge">✕</button></div>`).join('')}</div></div>` : '')
-    + (db.cards.length ? `<div class="sl-in" style="--i:2"><div class="sl-title" style="margin-top:22px">Carduri</div><div class="group">${db.cards.map(cardRow).join('')}</div></div>` : '');
+    + (rec.length ? `<div class="sl-in" style="--i:1"><div class="sl-head"><span>Căutări recente</span><button data-act="recent-clear">Șterge tot</button></div><div class="group">${rec.map((t, i) => `<div class="sl-recent" data-act="recent" data-v="${esc(t)}"><span class="sl-ico">${g('ora')}</span><span class="sl-txt">${esc(t)}</span><button class="sl-x" data-act="recent-del" data-i="${i}" aria-label="Șterge">✕</button></div>`).join('')}</div></div>` : '')
+    + (ui.tab === 'baskets' ? `<div class="sl-in" style="--i:2">${basketHits(b => !b.done)}</div>` : '')
+    + (inScope('cards') && db.cards.length ? `<div class="sl-in" style="--i:2"><div class="sl-title" style="margin-top:22px">Carduri</div><div class="group">${db.cards.map(cardRow).join('')}</div></div>` : '');
 }
 function updateSearchLayer() { const l = document.getElementById('slayer'); if (l && ui.searching) { l.innerHTML = searchLayerHtml(); glueHyphens(l); } }
 function enterSearch() {
@@ -395,7 +404,7 @@ function exitSearch() {
 function addRecent() {
   const q = ui.searchQ.trim();
   if (q.length < 3) return;
-  db.recent = [q, ...db.recent.filter(x => norm(x) !== norm(q))].slice(0, 6); save();
+  db.recents[ui.tab] = [q, ...recents().filter(x => norm(x) !== norm(q))].slice(0, 6); save();
 }
 document.addEventListener('focusin', ev => { if (ev.target.id === 'gsearch') enterSearch(); });
 document.addEventListener('focusout', ev => { if (ev.target.id === 'gsearch') addRecent(); });
@@ -734,10 +743,10 @@ const ACT = {
   back() { ui.basket = null; ui.shop = null; ui.store = ''; ui.ocat = ''; render(); scroller().scrollTo(0, 0); },
   quick: () => quickAdd(document.getElementById('quick')),
   tick(el) {
-    const [, b] = itemById(el.dataset.id); b.done = !b.done; save(); render();
+    const [, b] = itemById(el.dataset.id); b.done = !b.done; save(); refresh();
     if (b.done) showUndo(`${b.n}: luat`, () => { b.done = false; save(); refresh(); });
   },
-  bqty(el) { const [, b] = itemById(el.dataset.id); if (b.q + +el.dataset.v < 1) { removeItem(b.id); return; } b.q += +el.dataset.v; save(); render(); },
+  bqty(el) { const [, b] = itemById(el.dataset.id); if (b.q + +el.dataset.v < 1) { removeItem(b.id); return; } b.q += +el.dataset.v; save(); refresh(); },
   'item-del': el => confirmSwipeDelete('item', el.dataset.id),
   'basket-clear'() {
     const k = ui.basket, l = basketOf(k);
@@ -766,8 +775,8 @@ const ACT = {
   sugg(el) { ui.searchFilter = el.dataset.v; document.getElementById('gsearch')?.blur(); updateSearchLayer(); },
   'filter-clear'() { ui.searchFilter = null; updateSearchLayer(); },
   recent(el) { ui.searchQ = el.dataset.v; document.getElementById('gsearch').value = ui.searchQ; updateSearchLayer(); },
-  'recent-del'(el) { db.recent.splice(+el.dataset.i, 1); save(); updateSearchLayer(); },
-  'recent-clear'() { db.recent = []; save(); updateSearchLayer(); },
+  'recent-del'(el) { recents().splice(+el.dataset.i, 1); save(); updateSearchLayer(); },
+  'recent-clear'() { db.recents[ui.tab] = []; save(); updateSearchLayer(); },
 };
 function swapRow(el, x) {   // only this row changes; the list stays where it is
   const row = el.closest('.offer'), showStore = !!row.querySelector('.stag');
