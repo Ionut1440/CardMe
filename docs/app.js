@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.2';
+const VERSION = '1.3';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-155250';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-155702';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -287,7 +287,7 @@ function screenBaskets() {
   const used = STORES.filter(s => basketOf(s.key).length).sort((a, b) => totals(basketOf(b.key)).left - totals(basketOf(a.key)).left || a.name.localeCompare(b.name));
   const rest = STORES.filter(s => !used.includes(s));
   const all = totals(used.flatMap(s => basketOf(s.key)));
-  const row = s => { const t = totals(basketOf(s.key)); return `<button class="brow" data-act="basket" data-v="${s.key}"><span class="stile" style="${tileStyle(s)}">${mark(s)}</span><span class="bn">${s.name}${t.n ? `<small>${t.left ? count(t.left, 'produs de luat', 'produse de luat') : 'Totul e luat'}</small>` : ''}</span>${t.n ? `<span class="bt">${money(t.sum)}</span>` : ''}<span class="chev">${ICON.chev}</span></button>`; };
+  const row = s => { const t = totals(basketOf(s.key)); return `<button class="brow shop" data-act="basket" data-v="${s.key}"><span class="stile" style="${tileStyle(s)}">${mark(s)}</span><span class="bn">${s.name}${t.n ? `<small>${t.left ? `${t.left} de luat` : 'Totul e luat'}</small>` : ''}</span>${t.n ? `<span class="bt">${money(t.sum)}</span>` : ''}<span class="chev">${ICON.chev}</span></button>`; };
   return mainHead('Coșuri', '') + (used.length ? `<div class="group">${used.map(row).join('')}</div>${used.length > 1 ? `<div class="group mt"><div class="bsk-total"><span>Total</span><span>${money(all.sum)}</span></div></div>` : ''}<div class="sec-title">Coșuri goale</div>` : '')
     + (rest.length ? `<div class="group">${rest.map(row).join('')}</div>` : '');
 }
