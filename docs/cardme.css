@@ -19,8 +19,11 @@
 .ctile .cg .glyph { width: 18px; height: 18px; }
 .ctile .nocode { position: absolute; bottom: 8px; left: 8px; right: 8px; font-size: 12px; font-weight: 700; text-align: center; opacity: .9; }
 .ctile.lifted { z-index: 5; transition: none; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
-.ctile:last-child:nth-child(odd) { grid-column: 1 / -1; aspect-ratio: auto; min-height: 104px; }
-@media (min-width: 600px) { .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ctile:last-child:nth-child(odd) { grid-column: auto; min-height: 0; aspect-ratio: 1.62; } }
+/* the last tile adds a card: it takes the free place next to the last card, or the whole row */
+.ctadd { min-height: 104px; border-radius: 18px; border: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; font-weight: 700; width: 100%; }
+.ctadd .glyph { width: 28px; height: 28px; } .ctadd:active { transform: scale(.97); }
+.ctadd.wide { grid-column: 1 / -1; }
+@media (min-width: 600px) { .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ctadd.wide { grid-column: auto; } }
 /* filters that fill their rows */
 .fgrid { display: grid; gap: 8px; margin-bottom: 12px; }
 .fbtn { min-height: 42px; padding: 6px 6px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; font-weight: 650; line-height: 1.15; display: flex; align-items: center; justify-content: center; gap: 7px; text-align: center; }
@@ -146,3 +149,10 @@
 .brow.shop + .brow.shop::before { left: 118px; }
 .stile.all { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: none; } .stile.all .glyph { width: 28px; height: 28px; }
 h1 .stile { width: 66px; height: 42px; }
+/* filters as wide as their word, with the same space around each, so the bubble always fits */
+.seg button { text-align: center; white-space: nowrap; }
+.seg.fit button { flex: 1 1 auto; padding: 8px 6px; }
+.oholder { text-align: center; font-size: 16px; font-weight: 600; padding: 0 14px 14px; margin-top: -6px; color: #3A3A3E; overflow-wrap: anywhere; }
+.oedit { margin-top: 12px; }
+.atitle { text-align: center !important; text-wrap: balance; }
+.preview { display: grid; justify-items: center; }

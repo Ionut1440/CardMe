@@ -2,10 +2,10 @@
 /* CardMe – known brands: [key, name, category, background, text colour, lettering, text on the card if different, code type].
    The shops' own logos are in logo/ (they belong to their owners and only show whose card it is); a shop without one gets its name in letters. */
 const CARD_CATS = [
-  ['super', 'Supermarketuri', 'cumparaturi', '#E8650A'], ['farmacii', 'Farmacii', 'cross', '#2EB87A'], ['moda', 'Modă', 'shirt', '#E84D8A'],
+  ['super', 'Supermarket', 'cumparaturi', '#E8650A'], ['farmacii', 'Farmacie', 'cross', '#2EB87A'], ['moda', 'Modă', 'shirt', '#E84D8A'],
   ['frumusete', 'Frumusețe', 'lipstick', '#D9467A'], ['casa', 'Casă și grădină', 'home', '#B7791F'], ['electro', 'Electronice', 'plug', '#3478F6'],
-  ['benzinarii', 'Benzinării', 'fuel', '#EB4240'], ['sport', 'Sport', 'dumbbell', '#1AA3B8'], ['copii', 'Copii și jucării', 'game', '#F2A51A'],
-  ['carti', 'Cărți', 'book', '#7A5A3C'], ['mancare', 'Restaurante și cafenele', 'forkknife', '#C2571A'], ['timp', 'Timp liber', 'film', '#5F7286'],
+  ['benzinarii', 'Benzinărie', 'fuel', '#EB4240'], ['sport', 'Sport', 'dumbbell', '#1AA3B8'], ['copii', 'Copii și jucării', 'game', '#F2A51A'],
+  ['carti', 'Cărți', 'book', '#7A5A3C'], ['mancare', 'Restaurant și cafenea', 'forkknife', '#C2571A'], ['timp', 'Timp liber', 'film', '#5F7286'],
   ['animale', 'Animale', 'paw', '#8A6D3B'], ['calatorii', 'Călătorii', 'vacante', '#2F80ED'], ['altele', 'Altele', 'carduri', '#5F7286'],
 ];
 const BRANDS = [

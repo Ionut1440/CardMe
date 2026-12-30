@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.4';
+const VERSION = '1.5';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-161337';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-162512';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -11,6 +11,25 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// search that guesses: "hm" finds H&M, "mcdonalds" finds McDonald’s, "decatlon" finds Decathlon
+const tight = s => norm(s).replace(/[^a-z0-9]/g, '');
+const oneOff = (a, b) => {   // the same word up to one wrong, missing, extra or swapped letter
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+};
+const near = (word, q) => q.length > 3 && [q.length - 1, q.length, q.length + 1].some(n => n <= word.length && oneOff(word.slice(0, n), q));
+function matchName(name, q) {   // 0 = no, more = better
+  const t = tight(name), k = tight(q), ws = norm(name).split(/[^a-z0-9]+/).filter(Boolean);
+  if (!k) return 0;
+  if (t.startsWith(k)) return 5;
+  if (ws.some(w => w.startsWith(k))) return 4;
+  if (ws.length > 1 && ws.map(w => w[0]).join('').startsWith(k)) return 3;
+  if (k.length > 1 && t.includes(k)) return 2;
+  return near(t, k) || ws.some(w => near(w, k)) ? 1 : 0;
+}
+const bestNames = (l, q, floor = BRANDS.some(b => matchName(b.name, q) > 2) ? 3 : 1) => l.map(b => [matchName(b.name, q), b]).filter(x => x[0] >= floor).sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name, 'ro')).map(x => x[1]);
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => iso(new Date());
 const fMonth = new Intl.DateTimeFormat('ro-RO', { day: 'numeric', month: 'long' });
@@ -138,7 +157,7 @@ const packCards = list => {
   const out = []; let cur = [];
   for (const c of list) {
     const b = brandOf(c.brand), row = [c.brand || '', c.fmt || '', c.code || ''];
-    if (!b || c.name !== b.name || c.cat !== b.cat || c.note) row.push(c.name, c.cat, c.color || '', c.note || '');
+    if (!b || c.name !== b.name || c.cat !== b.cat || c.note || c.holder) row.push(c.name, c.cat, c.color || '', c.note || '', c.holder || '');
     cur.push(row);
     if (JSON.stringify(cur).length > 900) { out.push(cur); cur = []; }
   }
@@ -148,12 +167,12 @@ const packCards = list => {
 function unpackCards(text) {
   const rows = JSON.parse(text.slice(MOVE.length));
   let added = 0;
-  for (const [brand, fmt, code, name, cat, color, note] of rows) {
+  for (const [brand, fmt, code, name, cat, color, note, holder] of rows) {
     const b = brandOf(brand);
     if (!b && !name) continue;
     const same = db.cards.find(c => (b ? c.brand === brand : c.name === name) && (c.code === code || !c.code));
     if (same) { if (!same.code && code) { Object.assign(same, { fmt, code, svg: '' }); added++; } continue; }
-    db.cards.push({ id: uid(), brand: b ? brand : '', name: name || b.name, cat: cat || b?.cat || 'altele', color: color || '', fmt, code, note: note || '', photos: [] });
+    db.cards.push({ id: uid(), brand: b ? brand : '', name: name || b.name, cat: cat || b?.cat || 'altele', color: color || '', fmt, code, note: note || '', holder: holder || '', photos: [] });
     added++;
   }
   save();
@@ -186,7 +205,7 @@ async function shrink(file) {
 function fillPhotos(root) { root.querySelectorAll('img[data-photo]').forEach(async i => { try { i.src = await idb('readonly', s => s.get(i.dataset.photo)); } catch (e) { /* missing */ } }); }
 
 // ---------- offers ----------
-const offers = { items: [], byId: new Map(), meta: {}, catalogs: [], loaded: false, at: 0 };
+const offers = { items: [], byId: new Map(), meta: {}, catalogs: {}, loaded: false, at: 0 };
 async function loadOffers() {
   const res = await Promise.all(STORES.map(async s => {
     try { const r = await fetch(`oferte/${s.key}.json`); return r.ok ? [s.key, await r.json()] : null; } catch (e) { return null; }
@@ -195,8 +214,8 @@ async function loadOffers() {
   const now = today(), items = [];
   for (const [k, d] of res.filter(Boolean)) {
     offers.meta[k] = { updated: d.updated, link: d.link };
-    if (d.catalogs) offers.catalogs = d.catalogs.filter(c => c.t >= now);
-    for (const x of d.items) if (!x.t || x.t >= now) { x.s = k; x.q = norm(x.n); items.push(x); }
+    offers.catalogs[k] = (d.catalogs || []).filter(c => c.t >= now);
+    for (const x of d.items) if (!x.t || x.t >= now) { x.s = k; x.q = norm(x.n); x.z = tight(x.n); items.push(x); }
   }
   offers.items = items; offers.byId = new Map(items.map(x => [x.i, x])); offers.loaded = true; offers.at = Date.now();
   if (ui.searching) updateSearchLayer(); else if (!ui.sheet && !document.body.classList.contains('typing')) render();
@@ -221,7 +240,7 @@ const storeTag = k => `<span class="stag" style="${tileStyle({ key: k })}">${mar
 function offerRow(x, showStore) {
   const b = inBasket(x), w = whenText(x);
   return `<div class="offer">${picHtml(x)}<div class="obody"><div class="oname">${esc(x.n)}</div>${x.u ? `<div class="ounit">${esc(x.u)}</div>` : ''}${priceHtml(x)}
-    ${x.k ? `<div class="ometa"><span class="k">${esc(storeOf(x.s).card || 'Cu cardul magazinului')}</span></div>` : ''}<div class="ometa">${showStore ? storeTag(x.s) : ''}${w}</div></div>
+    ${x.w ? '<div class="ometa"><span class="k">Dacă iei două</span></div>' : ''}${x.k ? `<div class="ometa"><span class="k">${esc(storeOf(x.s).card || 'Cu cardul magazinului')}</span></div>` : ''}<div class="ometa">${showStore ? storeTag(x.s) : ''}${w}</div></div>
     ${b ? qtyHtml('oqty', x.i, b.q) : `<button class="oadd" data-act="oadd" data-id="${esc(x.i)}" aria-label="Adaugă în coș">${ICON.plus.replace('<svg', '<svg class="glyph"')}</button>`}</div>`;
 }
 
@@ -249,24 +268,26 @@ function screenCards() {
   if (ui.cat && !cats.some(c => c[0] === ui.cat)) ui.cat = '';
   const list = db.cards.filter(c => !ui.cat || c.cat === ui.cat);
   const filt = cats.length < 2 ? '' : cats.length <= 3
-    ? `<div class="seg">${[['', 'Toate'], ...cats].map(c => `<button class="${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`
+    ? `<div class="seg fit">${[['', 'Toate'], ...cats].map(c => `<button class="${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`
     : fullRows(cats.map(c => `<button class="fbtn ${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${g(c[2])}<span>${c[1]}</span></button>`));
-  return mainHead('Carduri', `<button class="iconbtn fill" data-act="new" aria-label="Card nou">${ICON.plus}</button>`) + filt
-    + (list.length ? `<div class="cgrid">${list.map(c => `<button class="ctile" data-act="card" data-id="${c.id}" style="${tileStyle(c)}"><span class="cg">${g(c.icon || catOf(c.cat)[2])}</span>${mark(c)}${c.code ? (look(c).logo && c.name !== look(c).mark ? `<span class="nocode">${esc(c.name)}</span>` : '') : '<span class="nocode">Fără cod</span>'}</button>`).join('')}</div>`
-      : emptyHtml('carduri', 'Niciun card'));
+  return mainHead('Carduri', '') + filt
+    + `<div class="cgrid">${list.map(c => `<button class="ctile" data-act="card" data-id="${c.id}" style="${tileStyle(c)}"><span class="cg">${g(c.icon || catOf(c.cat)[2])}</span>${mark(c)}${c.code ? (look(c).logo && c.name !== look(c).mark ? `<span class="nocode">${esc(c.name)}</span>` : '') : '<span class="nocode">Fără cod</span>'}</button>`).join('')}<button class="ctadd ${list.length % 2 ? '' : 'wide'}" data-act="new">${g('plus')}<span>Adaugă card</span></button></div>`;
 }
 function screenOffers() {
   if (!ui.shop) {   // the shops, one under the other
     const now = offers.items.filter(running), row = (key, name, tile, sub) => `<button class="brow shop" data-act="shop" data-v="${key}">${tile}<span class="bn">${name}<small>${sub}</small></span><span class="chev">${ICON.chev}</span></button>`;
-    const sub = s => { const n = now.filter(x => x.s === s.key).length; return !offers.loaded ? 'Se încarcă' : s.leaflet ? (offers.catalogs.length ? count(offers.catalogs.length, 'catalog', 'cataloage') : 'Niciun catalog acum') : n ? count(n, 'ofertă', 'oferte') : 'Nicio ofertă acum'; };
+    const sub = s => { const n = now.filter(x => x.s === s.key).length; return !offers.loaded ? 'Se încarcă' : s.leaflet ? (offers.catalogs[s.key]?.length ? count(offers.catalogs[s.key].length, 'catalog', 'cataloage') : 'Niciun catalog acum') : n ? count(n, 'ofertă', 'oferte') : 'Nicio ofertă acum'; };
     return mainHead('Oferte', '') + `<div class="group">${STORES.map(s => row(s.key, s.name, `<span class="stile" style="${tileStyle(s)}">${mark(s)}</span>`, sub(s))).join('')}</div>`
       + (now.length ? `<div class="group mt">${row('all', 'Toate magazinele', `<span class="stile all">${g('raion')}</span>`, count(now.length, 'ofertă', 'oferte'))}</div>` : '');
   }
   const s = storeOf(ui.store);
   let h = `<div class="topbar"><button class="back" data-act="back">${ICON.back}Oferte</button><div class="right"></div></div><h1>${s ? `<span class="stile" style="${tileStyle(s)}">${mark(s)}</span>${s.name}` : 'Toate magazinele'}</h1>`;
   if (!offers.loaded) return h + emptyHtml('raion', 'Se încarcă ofertele');
-  if (s?.leaflet) {
-    const cs = offers.catalogs;
+  const pages = s && !s.leaflet && offers.catalogs[s.key]?.length;   // the shop has offers and the whole leaflet too
+  const whenSeg = `<div class="seg">${[['now', 'Acum'], ['next', 'Urmează'], ...(pages ? [['leaf', 'Catalog']] : [])].map(([k, l]) => `<button class="${ui.when === k ? 'on' : ''}" data-act="when" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if (s?.leaflet || (pages && ui.when === 'leaf')) {
+    const cs = offers.catalogs[s.key] || [];
+    if (pages) h += whenSeg;
     if (!cs.length) return h + emptyHtml('raion', 'Niciun catalog acum');
     ui.leaf = Math.min(ui.leaf || 0, cs.length - 1);
     const c = cs[ui.leaf];
@@ -274,7 +295,8 @@ function screenOffers() {
       + `<div class="info"><span>${whenText(c)}</span><span>${count(c.pages.length, 'pagină', 'pagini')}</span></div><div class="lgrid">${c.pages.map((p, i) => `<button data-act="page" data-i="${i}" aria-label="Pagina ${i + 1}"><img src="${esc(p.s)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`).join('')}</div>`;
   }
   const list = offerList();
-  h += `<div class="seg"><button class="${ui.when === 'now' ? 'on' : ''}" data-act="when" data-v="now">Acum</button><button class="${ui.when === 'next' ? 'on' : ''}" data-act="when" data-v="next">Urmează</button></div>`;
+  if (ui.when === 'leaf') ui.when = 'now';
+  h += whenSeg;
   const oc = ui.ocat && offerCat(ui.ocat);
   h += `<div class="barrow"><button class="fbtn ${oc ? 'on' : ''}" data-act="ocat">${g(oc ? oc[2] : 'liste')}<span>${oc ? oc[1] : 'Toate categoriile'}</span></button><button class="fbtn" data-act="sort">${g('setari')}<span>${SORTS[ui.sort][0]}</span></button></div>`;
   if (!list.length) return h + emptyHtml('raion', 'Nicio ofertă aici');
@@ -295,7 +317,7 @@ function basketRow(k, b) {
   const w = b.oid ? whenText(b) : '';
   return `<div class="swipe" data-swipe="item" data-id="${b.id}"><button class="swipe-del" data-act="item-del" data-id="${b.id}">${g('trash')}Șterge</button><div class="swipe-content"><div class="offer ${b.done ? 'done' : ''}">
     <button class="check ${b.done ? 'on' : ''}" data-act="tick" data-id="${b.id}" aria-label="Luat">${ICON.check}</button><div class="obody"><div class="oname">${esc(b.n)}</div>${b.u ? `<div class="ounit">${esc(b.u)}</div>` : ''}
-    ${b.p ? priceHtml({ p: b.p * b.q, o: b.o ? b.o * b.q : 0, d: b.d }) : ''}${b.k ? `<div class="ometa"><span class="k">${esc(storeOf(k).card || '')}</span></div>` : ''}${w ? `<div class="ometa">${w}</div>` : ''}</div>${qtyHtml('bqty', b.id, b.q)}</div></div></div>`;
+    ${b.p ? priceHtml({ p: b.p * b.q, o: b.o ? b.o * b.q : 0, d: b.d }) : ''}${b.w ? '<div class="ometa"><span class="k">Dacă iei două</span></div>' : ''}${b.k ? `<div class="ometa"><span class="k">${esc(storeOf(k).card || '')}</span></div>` : ''}${w ? `<div class="ometa">${w}</div>` : ''}</div>${qtyHtml('bqty', b.id, b.q)}</div></div></div>`;
 }
 function screenBasket(k) {
   const s = storeOf(k), l = basketOf(k), t = totals(l), card = db.cards.find(c => c.brand === k && c.code);
@@ -348,11 +370,17 @@ function searchLayerHtml() {
   }
   const words = norm(ui.searchQ).split(/\s+/).filter(Boolean);
   if (words.length) {
-    const cs = db.cards.filter(c => words.every(w => norm(c.name + ' ' + catOf(c.cat)[1] + ' ' + (c.note || '')).includes(w)));
+    const byName = bestNames(db.cards, ui.searchQ), cs = [...byName, ...db.cards.filter(c => !byName.includes(c) && words.every(w => norm(catOf(c.cat)[1] + ' ' + (c.note || '')).includes(w)))];
+    const more = bestNames(BRANDS.filter(b => !db.cards.some(c => c.brand === b.key)), ui.searchQ).slice(0, 5);
     const score = x => (x.q.startsWith(words[0]) ? 2 : new RegExp('(^|[^a-z])' + words[0].replace(/[^a-z0-9]/g, '.')).test(x.q) ? 1 : 0);
-    const os = offers.items.filter(x => words.every(w => x.q.includes(w))).sort((a, b) => running(b) - running(a) || score(b) - score(a) || (b.d || 0) - (a.d || 0));
-    if (!cs.length && !os.length) return emptyHtml('search', 'Nimic găsit');
-    return (cs.length ? `<div class="sl-title">Carduri</div><div class="group">${cs.map(cardRow).join('')}</div>` : '') + (os.length ? `<div class="sl-title" ${cs.length ? 'style="margin-top:22px"' : ''}>Oferte</div>${offerGroup(os)}` : '');
+    const all = tight(ui.searchQ);
+    let hits = offers.items.filter(x => words.every(w => (w.length < 3 ? (' ' + x.q).includes(' ' + w) : x.q.includes(w))) || (all.length > 3 && x.z.includes(all)));
+    if (!hits.length) hits = offers.items.filter(x => words.every(w => (w.length > 2 && x.q.includes(w)) || x.q.split(/[^a-z0-9]+/).some(v => near(v, w))));
+    const os = hits.sort((a, b) => running(b) - running(a) || score(b) - score(a) || (b.d || 0) - (a.d || 0));
+    const part = (title, html) => (html ? `<div class="sl-title">${title}</div>${html}` : '');
+    return part('Carduri', cs.length && `<div class="group">${cs.map(cardRow).join('')}</div>`)
+      + part('Card nou', more.length && `<div class="group">${more.map(brandRow).join('')}</div>`)
+      + part('Oferte', os.length && offerGroup(os)) || emptyHtml('search', 'Nimic găsit');
   }
   const chips = S_FILTERS.map(f => [f, f.items().length]).filter(x => x[1]);
   return (chips.length ? `<div class="sl-in"><div class="sl-title">Sugestii</div><div class="sl-chips">${chips.map(([f, n]) => `<button data-act="sugg" data-v="${f.k}">${f.label} <b>${f0.format(n)}</b></button>`).join('')}</div></div>` : '')
@@ -442,7 +470,8 @@ const SHEETS = {
   actions: actionsHtml,
   card() {
     const c = cardById(ui.sheet.id), l = look(c);
-    return panel('Închide', c.name, '<button class="save" data-act="edit">Modifică</button>', `<div class="ocard"><div class="oh" style="background:${l.bg};color:${l.fg}">${mark(c)}</div>${codeBox(c, 'data-act="full"')}<div class="onum">${esc(spaced(c.code))}</div></div>
+    return panel('Închide', c.name, '', `<div class="ocard"><div class="oh" style="background:${l.bg};color:${l.fg}">${mark(c)}</div>${codeBox(c, 'data-act="full"')}<div class="onum">${esc(spaced(c.code))}</div>${c.holder ? `<div class="oholder">${esc(c.holder)}</div>` : ''}</div>
+      <button class="btn light block oedit" data-act="edit">${g('pencil')}Editează cardul</button>
       ${c.note ? `<div class="sec-title">Notiță</div><div class="group"><div class="note">${esc(c.note)}</div></div>` : ''}
       ${c.photos?.length ? `<div class="sec-title">Poze</div><div class="photos">${c.photos.map(p => `<button data-act="photo-open" data-id="${p}"><img data-photo="${p}" alt=""></button>`).join('')}</div>` : ''}
       <div class="group mt">${(c.photos?.length || 0) < 4 ? `<button class="linkrow" data-act="photo-add">${g('camera')}Adaugă o poză</button>` : ''}<button class="linkrow" style="color:var(--red)" data-act="card-del">${g('trash')}Șterge cardul</button></div>`);
@@ -454,36 +483,37 @@ const SHEETS = {
   },
   edit() {
     const d = ui.sheet.d, b = brandOf(d.brand), sel = (f, opts, v) => `<select data-bind="${f}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-    return panel('Renunță', d.id ? 'Modifică' : b ? b.name : 'Card nou', '<button class="save" data-act="edit-save">Salvează</button>', `<div class="btnrow" style="margin-top:4px"><button class="btn" data-act="scan">${g('scan')}Scanează</button><button class="btn light" data-act="photo">${g('image')}Din poză</button></div>
+    return panel('Renunță', d.id ? 'Editează cardul' : b ? b.name : 'Card nou', '<button class="save" data-act="edit-save">Salvează</button>', `<div class="btnrow" style="margin-top:4px"><button class="btn" data-act="scan">${g('scan')}Scanează</button><button class="btn light" data-act="photo">${g('image')}Poză</button></div>
       <div class="form"><div class="field"><span class="lbl">Cod</span><input class="right" type="text" data-bind="code" value="${esc(d.code)}" placeholder="Scrie codul" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></div>
       <div class="field"><span class="lbl">Tip de cod</span>${sel('fmt', FORMATS, d.fmt || guessFormat(d.code))}</div></div><div class="preview" id="prev">${prevHtml(d)}</div>
-      <div class="form"><div class="field"><span class="lbl">Nume</span><input class="right" type="text" data-bind="name" value="${esc(d.name)}" placeholder="Numele magazinului" autocomplete="off"></div>
+      <div class="form"><div class="field"><span class="lbl">Nume</span><input class="right" type="text" data-bind="holder" value="${esc(d.holder || '')}" placeholder="Opțional" autocomplete="off" autocapitalize="words"></div>
+      <div class="field"><span class="lbl">Magazin</span><input class="right" type="text" data-bind="name" value="${esc(d.name)}" placeholder="Numele magazinului" autocomplete="off"></div>
       <div class="field"><span class="lbl">Categorie</span>${sel('cat', CARD_CATS, d.cat)}</div>
       <div class="field"><textarea data-bind="note" rows="2" placeholder="Notiță">${esc(d.note)}</textarea></div></div>
       ${b ? '' : `<div class="sec-title">Culoare</div><div class="form"><div class="colors">${COLORS.map(c => `<button data-act="color" data-v="${c}" class="${d.color === c ? 'on' : ''}" style="background:${c}" aria-label="Culoare"></button>`).join('')}</div></div>
       <div class="sec-title">Iconiță</div><div class="form"><div class="colors">${CARD_GLYPHS.map(k => `<button data-act="cicon" data-v="${k}" class="${(d.icon || catOf(d.cat)[2]) === k ? 'on' : ''}" style="border-radius:10px;border:0;display:grid;place-items:center;color:var(--accent)" aria-label="Iconiță">${g(k)}</button>`).join('')}</div></div>`}`);
   },
-  scan: () => panel('Renunță', 'Scanează', '', `<div class="scanbox"><video id="cam" playsinline muted autoplay></video><i></i></div><div class="scanmsg" id="scanmsg"></div><button class="btn light block" data-act="scan-photo">${g('image')}Din poză</button>`),
+  scan: () => panel('Renunță', 'Scanează', '', `<div class="scanbox"><video id="cam" playsinline muted autoplay></video><i></i></div><div class="scanmsg" id="scanmsg"></div><button class="btn light block" data-act="scan-photo">${g('image')}Poză</button>`),
   move() {
     const p = packCards(db.cards), i = Math.min(ui.sheet.i || 0, p.length - 1);
     return panel('Închide', 'Mută cardurile', '', `<div class="shareqr" id="mv" data-t="${esc(p[i])}"></div><div class="scanmsg">Pe celălalt telefon, în CardMe: Setări, „Adu cardurile dintr-un cod”</div>${p.length > 1 ? `<div class="seg">${p.map((_, k) => `<button class="${k === i ? 'on' : ''}" data-act="move-i" data-v="${k}">Codul ${k + 1}</button>`).join('')}</div>` : ''}`);
   },
   trash: () => panel('Închide', 'Șterse recent', '', db.trash.length ? `<div class="group">${db.trash.map((t, i) => `<div class="field trashrow"><span class="lbl">${esc(t.v.name || t.v.n)}<small>${t.kind === 'card' ? 'Card' : `Coșul ${storeOf(t.store).name}`} · se șterge definitiv pe ${dayText(iso(new Date(t.at + TRASH_DAYS * 864e5)))}</small></span><button class="restore" data-act="restore" data-i="${i}">Recuperează</button></div>`).join('')}</div><button class="btn red block mt" data-act="trash-clear">${g('trash')}Golește</button>` : emptyHtml('trash', 'Nimic șters recent')),
   page() {
-    const c = offers.catalogs[ui.leaf || 0];
-    return panel('Închide', `Carrefour ${c.n}`, '', `<div class="lview" id="lview">${c.pages.map(p => `<img src="${esc(p.b)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>${quickHtml('carrefour')}`);
+    const c = offers.catalogs[ui.store][ui.leaf || 0];
+    return panel('Închide', c.n === 'Catalog' ? storeOf(ui.store).name : `${storeOf(ui.store).name} ${c.n}`, '', `<div class="lview" id="lview">${c.pages.map(p => `<img src="${esc(p.b)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>${quickHtml(ui.store)}`);
   },
   photo: () => panel('Închide', 'Poză', '<button class="save" style="color:var(--red)" data-act="photo-del">Șterge</button>', `<img data-photo="${ui.sheet.pid}" alt="" style="width:100%;border-radius:16px;display:block">`),
 };
 const COLORS = ['#E8650A', '#EB4240', '#D9467A', '#8C1D18', '#B7791F', '#F2A51A', '#17924F', '#2EB87A', '#0E9AA7', '#1AA3B8', '#2F80ED', '#0F3277', '#5F7286', '#7A5A3C', '#3A3A3E', '#111111'];
 const CARD_GLYPHS = ['carduri', 'cumparaturi', 'cross', 'shirt', 'lipstick', 'home', 'plug', 'fuel', 'dumbbell', 'game', 'book', 'forkknife', 'film', 'paw', 'vacante', 'gift', 'car', 'cup', 'boot', 'leaf', 'heart', 'star', 'wrench', 'music'];
 const prevHtml = d => (d.code.trim() ? `<div class="ocard">${codeBox({ fmt: d.fmt || guessFormat(d.code.trim()), code: d.code.trim() })}</div>` : '');
+const brandRow = b => `<button class="brand" data-act="brand" data-v="${b.key}"><span class="stile" style="${tileStyle(b)}">${mark(b)}</span><span>${esc(b.name)}</span></button>`;
 function brandListHtml() {
-  const q = norm(ui.sheet.q), hit = BRANDS.filter(b => !q || norm(b.name).includes(q));
-  const row = b => `<button class="brand" data-act="brand" data-v="${b.key}"><span class="stile" style="${tileStyle(b)}">${mark(b)}</span><span>${esc(b.name)}</span></button>`;
+  const q = norm(ui.sheet.q), hit = q ? bestNames(BRANDS, q) : BRANDS;
   const other = `<div class="group ${hit.length ? 'mt' : ''}"><button class="linkrow" data-act="brand" data-v="">${g('plus')}${q ? `Card nou: ${esc(ui.sheet.q.trim())}` : 'Alt magazin'}</button></div>`;
-  if (q) return (hit.length ? `<div class="group">${hit.map(row).join('')}</div>` : '') + other;
-  return other.replace(' mt', '') + CARD_CATS.map(c => { const l = BRANDS.filter(b => b.cat === c[0]); return l.length ? `<div class="sec-title">${c[1]}</div><div class="group">${l.map(row).join('')}</div>` : ''; }).join('');
+  if (q) return (hit.length ? `<div class="group">${hit.map(brandRow).join('')}</div>` : '') + other;
+  return other.replace(' mt', '') + CARD_CATS.map(c => { const l = BRANDS.filter(b => b.cat === c[0]); return l.length ? `<div class="sec-title">${c[1]}</div><div class="group">${l.map(brandRow).join('')}</div>` : ''; }).join('');
 }
 function renderSheet() {
   const el = document.getElementById('sheet'), s = ui.sheet;
@@ -570,7 +600,17 @@ const fromPhoto = () => pickFile('image/*', async f => {
 });
 
 // ---------- actions ----------
-const draftOf = c => ({ id: c.id, brand: c.brand || '', name: c.name, cat: c.cat, color: c.color || COLORS[0], icon: c.icon || '', fmt: c.fmt || '', code: c.code || '', note: c.note || '' });
+const draftOf = c => ({ id: c.id, brand: c.brand || '', name: c.name, cat: c.cat, color: c.color || COLORS[0], icon: c.icon || '', fmt: c.fmt || '', code: c.code || '', note: c.note || '', holder: c.holder || '' });
+// what can tell that a code belongs to another shop: it is already saved there, it starts like that shop's code, or it is another kind of code
+function wrongShop(d, code, fmt) {
+  const others = db.cards.filter(c => c.id !== d.id && c.code && (c.brand || c.name) !== (d.brand || d.name.trim())), b = brandOf(d.brand);
+  const same = others.find(c => c.code === code);
+  if (same) return `Codul acesta e deja salvat la ${same.name}. Sigur e de la ${d.name.trim()}?`;
+  const alike = code.length > 7 && others.find(c => c.fmt === fmt && c.code.length === code.length && c.code.slice(0, 5) === code.slice(0, 5));
+  if (alike) return `Codul seamănă cu cel de la ${alike.name}. Sigur e de la ${d.name.trim()}?`;
+  if (b?.fmt && fmt !== b.fmt) return `Cardurile ${b.name} au alt tip de cod. Sigur e de la ${b.name}?`;
+  return '';
+}
 function newDraft(key) {
   const b = brandOf(key);
   return { id: '', brand: key, name: b ? b.name : (ui.sheet?.q || '').trim(), cat: b ? b.cat : 'altele', color: COLORS[db.cards.length % COLORS.length], icon: '', fmt: b?.fmt || '', code: '', note: '' };
@@ -628,16 +668,25 @@ const ACT = {
   undo() { document.getElementById('undo').classList.remove('show'); undoFn?.(); undoFn = null; },
   cat(el) { ui.cat = ui.cat === el.dataset.v ? '' : el.dataset.v; render(); },
   'new': () => openSheet({ type: 'new', q: '' }),
-  brand(el) { openSheet({ type: 'edit', d: newDraft(el.dataset.v) }); },
+  brand(el) {   // a code already read is kept when the shop was the wrong one
+    const k = ui.sheet?.keep, d = newDraft(el.dataset.v);
+    if (k) Object.assign(d, { id: k.id, code: k.code, fmt: k.fmt, note: k.note, holder: k.holder });
+    openSheet({ type: 'edit', d });
+  },
   card(el) { const c = cardById(el.dataset.id); if (!c) return; openSheet(c.code ? { type: 'card', id: c.id } : { type: 'edit', d: draftOf(c) }); },
   edit: () => openSheet({ type: 'edit', d: draftOf(cardById(ui.sheet.id)) }),
   color(el) { ui.sheet.d.color = el.dataset.v; renderSheet(); },
   cicon(el) { ui.sheet.d.icon = el.dataset.v; renderSheet(); },
-  async 'edit-save'() {
+  async 'edit-save'(el, sure) {
     const d = ui.sheet.d, code = d.code.trim(), fmt = d.fmt || guessFormat(code), name = d.name.trim();
     if (!name) { toast('Scrie numele'); return; }
     if (code) { try { await codeSvg(fmt, code); } catch (e) { toast('Codul nu se potrivește cu tipul ales'); return; } }
-    const v = { brand: d.brand, name, cat: d.cat, color: d.color, icon: d.icon, fmt, code, note: d.note.trim(), svg: '' };
+    const was = d.id && cardById(d.id), doubt = code && !sure && !(was && was.code === code && was.name === name) && wrongShop(d, code, fmt);
+    if (doubt) {
+      ask(doubt, [{ label: 'Alege alt magazin', run: () => openSheet({ type: 'new', q: '', keep: d }) }, { label: 'Salvează oricum', run: () => ACT['edit-save'](null, true) }]);
+      return;
+    }
+    const v = { brand: d.brand, name, cat: d.cat, color: d.color, icon: d.icon, fmt, code, note: d.note.trim(), holder: (d.holder || '').trim(), svg: '' };
     let c = d.id && cardById(d.id);
     if (c) Object.assign(c, v); else { c = { id: uid(), photos: [], ...v }; db.cards.push(c); }
     if (!save()) return;
@@ -660,7 +709,7 @@ const ACT = {
     const { pid, prev } = ui.sheet;
     ask('Ștergi poza? Nu se poate anula.', [{ label: 'Șterge', danger: true, run: async () => { const c = cardById(prev.id); c.photos = c.photos.filter(x => x !== pid); save(); ui.sheet = prev; renderSheet(); try { await idb('readwrite', s => s.delete(pid)); } catch (e) { /* ignore */ } } }]);
   },
-  shop(el) { const v = el.dataset.v; Object.assign(ui, { shop: v, store: v === 'all' ? '' : v, ocat: '', when: 'now', limit: 60 }); render(); scroller().scrollTo(0, 0); },
+  shop(el) { const v = el.dataset.v; Object.assign(ui, { shop: v, store: v === 'all' ? '' : v, ocat: '', when: 'now', leaf: 0, limit: 60 }); render(); scroller().scrollTo(0, 0); },
   when(el) { ui.when = el.dataset.v; ui.limit = 60; render(); },
   leaf(el) { ui.leaf = +el.dataset.v; render(); },
   page: el => openSheet({ type: 'page', i: +el.dataset.i }),
@@ -675,7 +724,7 @@ const ACT = {
   sort: () => ask('Ordonează după', Object.entries(SORTS).map(([k, v]) => ({ label: v[0], selected: ui.sort === k, run: () => { ui.sort = k; ui.limit = 60; render(); } }))),
   oadd(el) {
     const x = offers.byId.get(el.dataset.id);
-    basketOf(x.s).push({ id: uid(), oid: x.i, n: x.n, u: x.u, p: x.p, o: x.o, d: x.d, k: x.k, f: x.f, t: x.t, c: x.c, q: 1 });
+    basketOf(x.s).push({ id: uid(), oid: x.i, n: x.n, u: x.u, p: x.p, o: x.o, d: x.d, k: x.k, w: x.w, f: x.f, t: x.t, c: x.c, q: x.w ? 2 : 1 });
     save(); swapRow(el, x); try { navigator.vibrate?.(8); } catch (e) { /* ignore */ }
   },
   oqty(el) {

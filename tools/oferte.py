@@ -206,8 +206,10 @@ def auchan():
 
 # ---------- leaflets (PDF with real text): product name <-> price by position, checked with the unit price ----------
 def spans(page):
+    import pymupdf
+    text_only = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES      # the pictures are not needed and make it slow
     out = []
-    for b in page.get_text('dict')['blocks']:
+    for b in page.get_text('dict', flags=text_only)['blocks']:
         for l in b.get('lines', []):
             for s in l['spans']:
                 if s['text'].strip():
@@ -405,9 +407,14 @@ def ladoipasi():
 # ---------- Mega Image: the shop's own weekly leaflet on Publitas (their website refuses programs) ----------
 def mega(pdf=None):
     import pymupdf
-    link = 'https://view.publitas.com/mega-image'
+    link, leaf = 'https://view.publitas.com/mega-image', []
     if not pdf:
-        m = re.search(r'"downloadPdfUrl":"([^"]+\.pdf)', text(link))
+        src = text(link)
+        slug = re.search(r'"slug":"([^"]+)"', src)
+        if slug:                                       # the pages themselves, to look through in the app
+            for sprd in json.loads(get(f'{link}/{slug[1]}/spreads.json')):
+                leaf += [{'s': 'https://view.publitas.com' + q['images']['at600'], 'b': 'https://view.publitas.com' + q['images']['at1600']} for q in sprd['pages']]
+        m = re.search(r'"downloadPdfUrl":"([^"]+\.pdf)', src)
         pdf = get(m[1], 180)
     doc = pymupdf.open(stream=pdf, filetype='pdf')
 
@@ -444,8 +451,16 @@ def mega(pdf=None):
             prices.append({'box': box, 'k': connect(box), 'p': float(a[3] + '.' + d[0][3]), 'old': old[0] if len(old) == 1 else None, 'pct': pct,
                            'per': per[0] if per else '', 'note': ' '.join(s[3] for s in sp if re.match(r'\d+,\d\d LEI/(KG|L)\b', s[3]) and s[1] < 11 and gap(s[0], box) < 22 and s[0][1] > a[0][1] + h * .6 and s[0][0] < box[2] + 12)})
         lines = [s for s in sp if 'Bebas' in s[2] and 7.6 < s[1] < 12 and re.search(r'[A-ZĂÂÎȘȚ]{2}|^\d+(?:[.,]\d+)?\s*(?:G|L)$', s[3]) and 'LEI/' not in s[3]]
-        # "cheaper only when two are bought": the price nearest to that note is left out
-        two = [min(prices, key=lambda q: gap(s[0], q['box'])) for s in sp if 'AL DOILEA' in s[3] and prices]
+        # "cheaper when two are bought": kept (marked) only if the printed price for two confirms the price of one
+        two = []
+        for s in sp:
+            if 'AL DOILEA' in s[3] and prices:
+                q = min(prices, key=lambda q: gap(s[0], q['box']))
+                pairs = [num(x[3].split()[0]) for x in sp if re.match(r'\d+,\d\d LEI/2 BUC', x[3]) and gap(x[0], q['box']) < 40]
+                if any(abs(2 * q['p'] - v) <= .021 for v in pairs):
+                    q['two'] = True
+                else:
+                    two.append(q)
         prices = [q for q in prices if not any(q is w for w in two)]
 
         def orphan(n):                                 # only continues a line above it
@@ -476,7 +491,7 @@ def mega(pdf=None):
             if fits:                                   # two prices suit the same size (two wines of 0.75 l): not certain
                 continue
             old = p['old']
-            if old and p['pct'] and not any(abs(100 * (1 - p['p'] / old) - c) < 1.6 for c in p['pct']):
+            if old and p['pct'] and not p.get('two') and not any(abs(100 * (1 - p['p'] / old) - c) < 1.6 for c in p['pct']):
                 old = None
             f, t = foot
             for s in sp:                               # a different period printed next to this price
@@ -484,10 +499,12 @@ def mega(pdf=None):
                 if v and not any(gap(s[0], q['box']) < gap(s[0], p['box']) for q in prices):
                     f, t = v
             out.append(item(f'm{f}-{pi + 1}-{len(out)}', n['name'], p['p'], 'kg' if 'KG' in p['per'] else '', old, p['k'], None, f, t, '', '', link, pi + 1))
-            if old and p['pct']:
+            if p.get('two'):
+                out[-1]['w'] = 1
+            elif old and p['pct']:
                 out[-1]['d'] = min(p['pct'], key=lambda c: abs(c - out[-1].get('d', 0)))
             out[-1]['_sure'] = sure
-    return out, link
+    return out, link, [{'n': 'Catalog', 'f': min(x['f'] for x in out), 't': max(x['t'] for x in out), 'l': link, 'pages': leaf}] if leaf and out else []
 
 
 # ---------- Carrefour: the leaflet has product names, but not which price belongs to which -> pages to look through ----------
@@ -519,7 +536,7 @@ def run(key):
     f = OUT / f'{key}.json'
     old = json.loads(f.read_text('utf8')) if f.exists() else None
     try:
-        data, link = STORES[key]()
+        data, link, *more = STORES[key]()
         if key == 'carrefour':
             new = {'updated': NOW.isoformat()[:16], 'link': link, 'items': [], 'catalogs': data}
         else:
@@ -531,6 +548,8 @@ def run(key):
                     x.pop('_sure', None)
             data.sort(key=lambda x: (-x.get('d', 0), x['n']))
             new = {'updated': NOW.isoformat()[:16], 'link': link, 'items': data}
+            if more and more[0]:
+                new['catalogs'] = more[0]
         f.write_text(json.dumps(new, ensure_ascii=False, separators=(',', ':')), 'utf8')
         return key, len(data), 'ok'
     except Exception as e:                      # keep yesterday's file; the app hides what has expired
