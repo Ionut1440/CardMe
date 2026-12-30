@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.6';
+const VERSION = '1.7';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-162810';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-163104';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -482,7 +482,8 @@ const SHEETS = {
       <div class="field"><span class="lbl">Categorie</span>${sel('cat', CARD_CATS, d.cat)}</div>
       <div class="field"><textarea data-bind="note" rows="2" placeholder="Notiță">${esc(d.note)}</textarea></div></div>
       ${b ? '' : `<div class="sec-title">Culoare</div><div class="form"><div class="colors">${COLORS.map(c => `<button data-act="color" data-v="${c}" class="${d.color === c ? 'on' : ''}" style="background:${c}" aria-label="Culoare"></button>`).join('')}</div></div>
-      <div class="sec-title">Iconiță</div><div class="form"><div class="colors">${CARD_GLYPHS.map(k => `<button data-act="cicon" data-v="${k}" class="${(d.icon || catOf(d.cat)[2]) === k ? 'on' : ''}" style="border-radius:10px;border:0;display:grid;place-items:center;color:var(--accent)" aria-label="Iconiță">${g(k)}</button>`).join('')}</div></div>`}`);
+      <div class="sec-title">Iconiță</div><div class="form"><div class="colors">${CARD_GLYPHS.map(k => `<button data-act="cicon" data-v="${k}" class="${(d.icon || catOf(d.cat)[2]) === k ? 'on' : ''}" style="border-radius:10px;border:0;display:grid;place-items:center;color:var(--accent)" aria-label="Iconiță">${g(k)}</button>`).join('')}</div></div>`}
+      ${d.id ? `<div class="group mt"><button class="linkrow" style="color:var(--red)" data-act="card-del">${g('trash')}Șterge cardul</button></div>` : ''}`);
   },
   scan: () => panel('Renunță', 'Scanează', '', `<div class="scanbox"><video id="cam" playsinline muted autoplay></video><i></i></div><div class="scanmsg" id="scanmsg"></div><button class="btn light block" data-act="scan-photo">${g('image')}Poză</button>`),
   move() {
@@ -675,6 +676,7 @@ const ACT = {
   async 'edit-save'(el, sure) {
     const d = ui.sheet.d, code = d.code.trim(), fmt = d.fmt || guessFormat(code), name = d.name.trim();
     if (!name) { toast('Scrie numele'); return; }
+    if (!code && !d.id) { toast('Scanează sau scrie codul'); return; }
     if (code) { try { await codeSvg(fmt, code); } catch (e) { toast('Codul nu se potrivește cu tipul ales'); return; } }
     const was = d.id && cardById(d.id), doubt = code && !sure && !(was && was.code === code && was.name === name) && wrongShop(d, code, fmt);
     if (doubt) {
@@ -688,7 +690,7 @@ const ACT = {
     ui.sheet = code ? { type: 'card', id: c.id } : null; renderSheet(); render();
   },
   'card-del'() {
-    const c = cardById(ui.sheet.id);
+    const c = cardById(ui.sheet.id || ui.sheet.d?.id);
     ask(`Ștergi cardul ${c.name}?`, [{ label: 'Șterge', danger: true, run: () => { db.cards = db.cards.filter(x => x !== c); trash('card', c); save(); ui.sheet = null; renderSheet(); render(); toast('Card șters'); } }]);
   },
   full() { const c = cardById(ui.sheet?.id); if (!c?.svg) return; const f = document.getElementById('full'); f.innerHTML = `<div class="${codeCls(c.fmt)}">${c.svg}</div>`; f.className = 'on'; },
