@@ -3,7 +3,7 @@
 const KEY = 'cardme.data.v1';
 const VERSION = '1.0';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-151058';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-151426';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -807,7 +807,7 @@ async function checkForUpdate() {
   if (Date.now() - offers.at > 36e5) loadOffers();
   if (BUILD_ID === 'dev' || ui.sheet || document.body.classList.contains('typing')) return;
   try {
-    const m = (await (await fetch('app.js?u=' + Date.now(), { cache: 'no-store' })).text()).match(/const BUILD_ID = '20261230-151058']+)'/);
+    const m = (await (await fetch('app.js?u=' + Date.now(), { cache: 'no-store' })).text()).match(/const BUILD_ID = '([^']+)'/);
     if (m && m[1] !== BUILD_ID && !ui.sheet) {
       sessionStorage.setItem('cardme.ui', JSON.stringify({ ui: { tab: ui.tab, basket: ui.basket, store: ui.store, cat: ui.cat, when: ui.when, ocat: ui.ocat, sort: ui.sort }, y: scroller().scrollTop }));
       location.reload();
