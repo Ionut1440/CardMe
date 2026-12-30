@@ -3,7 +3,7 @@
 const KEY = 'cardme.data.v1';
 const VERSION = '1.1';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-153952';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-155123';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -538,9 +538,10 @@ async function startCamera() {
 function gotCode(r) {
   const s = ui.sheet;
   stopCamera();
-  if (r.text.startsWith(MOVE)) {
+  const link = r.text.match(/\/CardMe\/#c=([\w-]+)$/);   // the personal link, scanned inside the app
+  if (link || r.text.startsWith(MOVE)) {
     let n = 0;
-    try { n = unpackCards(r.text); } catch (e) { toast('Codul nu e complet'); return; }
+    try { n = unpackCards(link ? linkCards(link[1]) : r.text); } catch (e) { toast('Codul nu e complet'); return; }
     ui.sheet = null; ui.tab = 'cards'; ui.cat = ''; renderSheet(); render();
     toast(n ? (n === 1 ? 'Un card adăugat' : `${count(n, 'card adăugat', 'carduri adăugate')}`) : 'Cardurile erau deja aici');
     return;
@@ -799,12 +800,13 @@ document.addEventListener('pointercancel', endHold);
   try { const s = JSON.parse(sessionStorage.getItem('cardme.ui') || 'null'); sessionStorage.removeItem('cardme.ui'); if (s) { Object.assign(ui, s.ui); setTimeout(() => scroller().scrollTo(0, s.y || 0), 60); } } catch (e) { /* ignore */ }
 })();
 // a personal link brings the cards along (the part after # never leaves the phone). Each link is used once, so deleted cards stay deleted.
+const linkCards = h => MOVE + new TextDecoder().decode(Uint8Array.from(atob(h.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 function cardsFromLink() {
   const m = location.hash.match(/^#c=([\w-]+)$/);
   if (!m) return;
   try {
     if (localStorage.getItem('cardme.link') === m[1]) return;
-    const n = unpackCards(MOVE + new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+    const n = unpackCards(linkCards(m[1]));
     localStorage.setItem('cardme.link', m[1]);
     if (n) setTimeout(() => toast(n === 1 ? 'Un card adăugat' : count(n, 'card adăugat', 'carduri adăugate')), 500);
   } catch (e) { toast('Linkul nu e complet'); }
