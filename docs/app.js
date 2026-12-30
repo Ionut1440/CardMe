@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.3';
+const VERSION = '1.4';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-155702';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-161337';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -253,7 +253,7 @@ function screenCards() {
     : fullRows(cats.map(c => `<button class="fbtn ${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${g(c[2])}<span>${c[1]}</span></button>`));
   return mainHead('Carduri', `<button class="iconbtn fill" data-act="new" aria-label="Card nou">${ICON.plus}</button>`) + filt
     + (list.length ? `<div class="cgrid">${list.map(c => `<button class="ctile" data-act="card" data-id="${c.id}" style="${tileStyle(c)}"><span class="cg">${g(c.icon || catOf(c.cat)[2])}</span>${mark(c)}${c.code ? (look(c).logo && c.name !== look(c).mark ? `<span class="nocode">${esc(c.name)}</span>` : '') : '<span class="nocode">Fără cod</span>'}</button>`).join('')}</div>`
-      : emptyHtml('carduri', 'Niciun card', `<div class="btnrow"><button class="btn" data-act="scan-any">${g('scan')}Scanează</button><button class="btn light" data-act="photo-any">${g('image')}Din poză</button></div>`));
+      : emptyHtml('carduri', 'Niciun card'));
 }
 function screenOffers() {
   if (!ui.shop) {   // the shops, one under the other
@@ -328,7 +328,7 @@ function screenSettings() {
   return mainHead('Setări', '') + `<div class="sec-title">Aspect</div><div class="group"><div class="setrow2"><b>Temă</b><div class="seg">${[['auto', 'Automat'], ['light', 'Luminos'], ['dark', 'Întunecat']].map(([k, l]) => `<button class="${th === k ? 'on' : ''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div></div>
     <div class="setrow2"><b>Iconițe</b><div class="iconpick2">${ICON_STYLES.map(([k, l]) => `<button class="${st === k ? 'on' : ''}" data-act="icons" data-v="${k}"><div class="caticon gl-${k}" style="--c:var(--accent)">${glyphSvg('raion', k)}</div>${l}</button>`).join('')}</div></div></div>
     ${isStandalone() ? '' : `<div class="sec-title">Instalare</div><div class="group">${link('install', 'install', 'Pune pe ecranul telefonului')}</div>`}
-    <div class="sec-title">Datele mele</div><div class="group">${link('export', 'download', 'Salvează o copie a datelor')}${link('import', 'upload', 'Încarcă o copie a datelor')}${db.cards.length ? link('move', 'scan', 'Mută cardurile pe alt telefon') : ''}${link('trash', 'trash', `Șterse recent${db.trash.length ? ` (${db.trash.length})` : ''}`)}<div class="kv" style="border-top:.5px solid var(--line)"><span>Spațiu folosit</span><span>${usedSpace()}</span></div></div>
+    <div class="sec-title">Datele mele</div><div class="group">${link('export', 'download', 'Salvează o copie a datelor')}${link('import', 'upload', 'Încarcă o copie a datelor')}${link('bring', 'scan', 'Adu cardurile dintr-un cod')}${db.cards.length ? link('move', 'carduri', 'Mută cardurile pe alt telefon') : ''}${link('trash', 'trash', `Șterse recent${db.trash.length ? ` (${db.trash.length})` : ''}`)}<div class="kv" style="border-top:.5px solid var(--line)"><span>Spațiu folosit</span><span>${usedSpace()}</span></div></div>
     <div class="sec-title">Ofertele, actualizate</div><div class="group">${upd}</div>
     <div class="sec-title">Ștergere</div><div class="group">${link('wipe', 'trash', 'Șterge toate datele', true)}</div>
     <div class="sec-title">Despre</div><div class="about"><img class="about-ico" src="icons/icon-192.png" alt=""><div class="about-name">CardMe</div><div class="about-ver">Versiunea ${VERSION} · ${BUILD_DATE}</div><div class="about-dev">Dezvoltată de <b>Ionuț Mătanie</b></div><div class="about-copy">© 2026 Ionuț Mătanie</div></div>`;
@@ -448,9 +448,7 @@ const SHEETS = {
       <div class="group mt">${(c.photos?.length || 0) < 4 ? `<button class="linkrow" data-act="photo-add">${g('camera')}Adaugă o poză</button>` : ''}<button class="linkrow" style="color:var(--red)" data-act="card-del">${g('trash')}Șterge cardul</button></div>`);
   },
   'new'() {
-    const q = norm(ui.sheet.q), code = ui.sheet.code, hit = BRANDS.filter(b => !q || norm(b.name).includes(q));
-    const row = b => `<button class="brand" data-act="brand" data-v="${b.key}"><span class="stile" style="${tileStyle(b)}">${mark(b)}</span>${esc(b.name)}</button>`;
-    return panel('Renunță', code ? 'De unde e cardul?' : 'Card nou', '', `${code ? '' : `<div class="btnrow" style="margin-top:4px"><button class="btn" data-act="scan-any">${g('scan')}Scanează</button><button class="btn light" data-act="photo-any">${g('image')}Din poză</button></div>`}
+    return panel('Renunță', 'Card nou', '', `
       <div class="quick" style="padding-right:14px"><input id="bq" type="search" placeholder="Caută magazinul" autocomplete="off" value="${esc(ui.sheet.q || '')}"></div>
       <div id="blist">${brandListHtml()}</div>`);
   },
@@ -468,7 +466,7 @@ const SHEETS = {
   scan: () => panel('Renunță', 'Scanează', '', `<div class="scanbox"><video id="cam" playsinline muted autoplay></video><i></i></div><div class="scanmsg" id="scanmsg"></div><button class="btn light block" data-act="scan-photo">${g('image')}Din poză</button>`),
   move() {
     const p = packCards(db.cards), i = Math.min(ui.sheet.i || 0, p.length - 1);
-    return panel('Închide', 'Mută cardurile', '', `<div class="shareqr" id="mv" data-t="${esc(p[i])}"></div><div class="scanmsg">Pe celălalt telefon, în CardMe: Carduri, plus, Scanează</div>${p.length > 1 ? `<div class="seg">${p.map((_, k) => `<button class="${k === i ? 'on' : ''}" data-act="move-i" data-v="${k}">Codul ${k + 1}</button>`).join('')}</div>` : ''}`);
+    return panel('Închide', 'Mută cardurile', '', `<div class="shareqr" id="mv" data-t="${esc(p[i])}"></div><div class="scanmsg">Pe celălalt telefon, în CardMe: Setări, „Adu cardurile dintr-un cod”</div>${p.length > 1 ? `<div class="seg">${p.map((_, k) => `<button class="${k === i ? 'on' : ''}" data-act="move-i" data-v="${k}">Codul ${k + 1}</button>`).join('')}</div>` : ''}`);
   },
   trash: () => panel('Închide', 'Șterse recent', '', db.trash.length ? `<div class="group">${db.trash.map((t, i) => `<div class="field trashrow"><span class="lbl">${esc(t.v.name || t.v.n)}<small>${t.kind === 'card' ? 'Card' : `Coșul ${storeOf(t.store).name}`} · se șterge definitiv pe ${dayText(iso(new Date(t.at + TRASH_DAYS * 864e5)))}</small></span><button class="restore" data-act="restore" data-i="${i}">Recuperează</button></div>`).join('')}</div><button class="btn red block mt" data-act="trash-clear">${g('trash')}Golește</button>` : emptyHtml('trash', 'Nimic șters recent')),
   page() {
@@ -551,8 +549,10 @@ function gotCode(r) {
     toast(n ? (n === 1 ? 'Un card adăugat' : `${count(n, 'card adăugat', 'carduri adăugate')}`) : 'Cardurile erau deja aici');
     return;
   }
-  const code = { code: r.text, fmt: formatOf(r) }, d = s?.type === 'edit' ? s.d : s?.d;
-  if (d) { Object.assign(d, code); openSheet({ type: 'edit', d }); } else openSheet({ type: 'new', q: '', ...code });
+  const d = s?.d;
+  if (d) { Object.assign(d, { code: r.text, fmt: formatOf(r) }); openSheet({ type: 'edit', d }); toast('Cod găsit'); return; }
+  toast('Acesta e codul unui singur card');   // Settings only takes the code that holds all the cards
+  if (s?.type === 'scan') setTimeout(() => { if (ui.sheet === s) renderSheet(); }, 2600);
 }
 // the file button must be pressed inside the tap itself, otherwise iPhone ignores it
 function pickFile(accept, fn, multiple) {
@@ -562,7 +562,8 @@ function pickFile(accept, fn, multiple) {
   i.click();
 }
 const fromPhoto = () => pickFile('image/*', async f => {
-  toast('Se citește codul');
+  toast('Se citește codul', true);
+  await new Promise(ok => setTimeout(ok, 60));   // lets the message appear before the reading starts
   let r = null;
   try { r = await readImage(f); } catch (e) { /* not an image */ }
   if (r) gotCode(r); else toast('Niciun cod găsit în poză');
@@ -570,9 +571,9 @@ const fromPhoto = () => pickFile('image/*', async f => {
 
 // ---------- actions ----------
 const draftOf = c => ({ id: c.id, brand: c.brand || '', name: c.name, cat: c.cat, color: c.color || COLORS[0], icon: c.icon || '', fmt: c.fmt || '', code: c.code || '', note: c.note || '' });
-function newDraft(key, code) {
+function newDraft(key) {
   const b = brandOf(key);
-  return { id: '', brand: key, name: b ? b.name : (ui.sheet?.q || '').trim(), cat: b ? b.cat : 'altele', color: COLORS[db.cards.length % COLORS.length], icon: '', fmt: code?.fmt || b?.fmt || '', code: code?.code || '', note: '' };
+  return { id: '', brand: key, name: b ? b.name : (ui.sheet?.q || '').trim(), cat: b ? b.cat : 'altele', color: COLORS[db.cards.length % COLORS.length], icon: '', fmt: b?.fmt || '', code: '', note: '' };
 }
 function trash(kind, v, store) { db.trash.unshift({ kind, v, store, at: Date.now() }); }
 let undoFn = null, undoTimer = null;
@@ -627,7 +628,7 @@ const ACT = {
   undo() { document.getElementById('undo').classList.remove('show'); undoFn?.(); undoFn = null; },
   cat(el) { ui.cat = ui.cat === el.dataset.v ? '' : el.dataset.v; render(); },
   'new': () => openSheet({ type: 'new', q: '' }),
-  brand(el) { const s = ui.sheet; openSheet({ type: 'edit', d: newDraft(el.dataset.v, s.code ? s : null) }); },
+  brand(el) { openSheet({ type: 'edit', d: newDraft(el.dataset.v) }); },
   card(el) { const c = cardById(el.dataset.id); if (!c) return; openSheet(c.code ? { type: 'card', id: c.id } : { type: 'edit', d: draftOf(c) }); },
   edit: () => openSheet({ type: 'edit', d: draftOf(cardById(ui.sheet.id)) }),
   color(el) { ui.sheet.d.color = el.dataset.v; renderSheet(); },
@@ -648,8 +649,8 @@ const ACT = {
   },
   full() { const c = cardById(ui.sheet?.id); if (!c?.svg) return; const f = document.getElementById('full'); f.innerHTML = `<div class="${codeCls(c.fmt)}">${c.svg}</div>`; f.className = 'on'; },
   scan: () => openSheet({ type: 'scan', d: ui.sheet.d, prev: { type: 'edit', d: ui.sheet.d } }),
-  'scan-any': () => openSheet({ type: 'scan', prev: ui.sheet }),
-  photo: fromPhoto, 'photo-any': fromPhoto, 'scan-photo': fromPhoto,
+  bring: () => openSheet({ type: 'scan' }),
+  photo: fromPhoto, 'scan-photo': fromPhoto,
   'photo-add'() {
     const c = cardById(ui.sheet.id);
     pickFile('image/*', async f => { try { const id = uid(), v = await shrink(f); await idb('readwrite', s => s.put(v, id)); (c.photos ||= []).push(id); save(); renderSheet(); } catch (e) { toast('Poza nu a putut fi salvată'); } });
@@ -755,10 +756,10 @@ document.addEventListener('error', ev => {
   if (i.tagName === 'IMG' && i.dataset.c) { const c = offerCat(i.dataset.c); i.parentElement.innerHTML = iconBox(c[2], c[3]); }
 }, true);
 let toastTimer;
-function toast(msg) {
+function toast(msg, stay) {
   const t = document.getElementById('toast');
   t.textContent = String(msg).replace(GLUE_RE, '$1\u2011'); t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
 // ---------- hold a card and drag it to another place ----------
