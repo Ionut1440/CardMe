@@ -1,0 +1,33 @@
+name: Oferte zilnice
+on:
+  schedule:            # GitHub uses UTC: about 06:20 and 13:20 in Romania (an hour later in summer)
+    - cron: '20 4 * * *'
+    - cron: '20 11 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: oferte
+jobs:
+  oferte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -q pymupdf
+      - run: python tools/oferte.py
+      - name: Save
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/oferte
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Oferte $(TZ=Europe/Bucharest date +%Y-%m-%d)"
+          git pull -q --rebase -X theirs origin main
+          git push -q
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
