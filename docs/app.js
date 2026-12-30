@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.5';
+const VERSION = '1.6';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-162512';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-162810';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -70,7 +70,7 @@ function fix(d) {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch (e) { toast('Memoria telefonului e plină'); return false; }
 }
-const ui = { tab: 'cards', cat: '', store: '', ocat: '', sort: 'd', when: 'now', basket: null, shop: null, sheet: null, searching: false, searchQ: '', searchFilter: null, limit: 60 };
+const ui = { tab: 'cards', store: '', ocat: '', sort: 'd', when: 'now', basket: null, shop: null, sheet: null, searching: false, searchQ: '', searchFilter: null, limit: 60 };
 const cardById = id => db.cards.find(c => c.id === id);
 const basketOf = k => (db.baskets[k] ||= []);
 const catOf = k => CARD_CATS.find(c => c[0] === k) || CARD_CATS[CARD_CATS.length - 1];
@@ -252,25 +252,16 @@ function mainHead(title, right) {
 }
 const emptyHtml = (glyph, title, extra = '') => `<div class="empty">${g(glyph)}<b>${title}</b>${extra}</div>`;
 // buttons on full rows: never one alone on the last row
-function rowsOf(n) {
-  if (n <= 3) return [n];
-  if (n === 4) return [2, 2];
-  const r = []; while (n > 4) { r.push(3); n -= 3; }
-  return n === 4 ? [...r, 2, 2] : n === 1 ? [...r.slice(0, -1), 2, 2] : [...r, n];
-}
-function fullRows(buttons, cls = '', big = 0) {
-  let i = 0;
-  const rows = big ? [Math.ceil(buttons.length / 2), Math.floor(buttons.length / 2)] : rowsOf(buttons.length);
-  return `<div class="fgrid ${cls}">${rows.map(n => `<div style="display:grid;gap:8px;grid-template-columns:repeat(${n},minmax(0,1fr))">${buttons.slice(i, i += n).join('')}</div>`).join('')}</div>`;
-}
+const addedAt = c => parseInt(String(c.id).slice(0, 8), 36) || 0;   // the id starts with the moment the card was added
+const CARD_SORTS = {
+  own: ['Ordinea mea', () => 0], az: ['Alfabetic', (a, b) => a.name.localeCompare(b.name, 'ro')],
+  new: ['Data adăugării', (a, b) => addedAt(b) - addedAt(a)], use: ['Cele mai folosite', (a, b) => (b.uses || 0) - (a.uses || 0)],
+};
+const cardSort = () => (CARD_SORTS[db.settings.cardSort] ? db.settings.cardSort : 'own');
 function screenCards() {
-  const cats = CARD_CATS.filter(c => db.cards.some(x => x.cat === c[0]));
-  if (ui.cat && !cats.some(c => c[0] === ui.cat)) ui.cat = '';
-  const list = db.cards.filter(c => !ui.cat || c.cat === ui.cat);
-  const filt = cats.length < 2 ? '' : cats.length <= 3
-    ? `<div class="seg fit">${[['', 'Toate'], ...cats].map(c => `<button class="${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`
-    : fullRows(cats.map(c => `<button class="fbtn ${ui.cat === c[0] ? 'on' : ''}" data-act="cat" data-v="${c[0]}">${g(c[2])}<span>${c[1]}</span></button>`));
-  return mainHead('Carduri', '') + filt
+  const list = [...db.cards].sort(CARD_SORTS[cardSort()][1]);
+  return mainHead('Carduri', '')
+    + (list.length > 1 ? `<div class="barrow one"><button class="fbtn" data-act="card-sort">${g('setari')}<span>${CARD_SORTS[cardSort()][0]}</span></button></div>` : '')
     + `<div class="cgrid">${list.map(c => `<button class="ctile" data-act="card" data-id="${c.id}" style="${tileStyle(c)}"><span class="cg">${g(c.icon || catOf(c.cat)[2])}</span>${mark(c)}${c.code ? (look(c).logo && c.name !== look(c).mark ? `<span class="nocode">${esc(c.name)}</span>` : '') : '<span class="nocode">Fără cod</span>'}</button>`).join('')}<button class="ctadd ${list.length % 2 ? '' : 'wide'}" data-act="new">${g('plus')}<span>Adaugă card</span></button></div>`;
 }
 function screenOffers() {
@@ -575,7 +566,7 @@ function gotCode(r) {
   if (link || r.text.startsWith(MOVE)) {
     let n = 0;
     try { n = unpackCards(link ? linkCards(link[1]) : r.text); } catch (e) { toast('Codul nu e complet'); return; }
-    ui.sheet = null; ui.tab = 'cards'; ui.cat = ''; renderSheet(); render();
+    ui.sheet = null; ui.tab = 'cards'; renderSheet(); render();
     toast(n ? (n === 1 ? 'Un card adăugat' : `${count(n, 'card adăugat', 'carduri adăugate')}`) : 'Cardurile erau deja aici');
     return;
   }
@@ -666,14 +657,18 @@ const ACT = {
   close: closeSheet,
   action(el) { const a = ui.sheet.actions[+el.dataset.i], p = ui.sheet.prev; ui.sheet = p; if (!p) renderSheet(); a.run(); if (p && ui.sheet === p) renderSheet(); },
   undo() { document.getElementById('undo').classList.remove('show'); undoFn?.(); undoFn = null; },
-  cat(el) { ui.cat = ui.cat === el.dataset.v ? '' : el.dataset.v; render(); },
   'new': () => openSheet({ type: 'new', q: '' }),
   brand(el) {   // a code already read is kept when the shop was the wrong one
     const k = ui.sheet?.keep, d = newDraft(el.dataset.v);
     if (k) Object.assign(d, { id: k.id, code: k.code, fmt: k.fmt, note: k.note, holder: k.holder });
     openSheet({ type: 'edit', d });
   },
-  card(el) { const c = cardById(el.dataset.id); if (!c) return; openSheet(c.code ? { type: 'card', id: c.id } : { type: 'edit', d: draftOf(c) }); },
+  'card-sort': () => ask('Ordonează după', Object.entries(CARD_SORTS).map(([k, v]) => ({ label: v[0], selected: cardSort() === k, run: () => { db.settings.cardSort = k; save(); render(); } }))),
+  card(el) {
+    const c = cardById(el.dataset.id); if (!c) return;
+    if (c.code) { c.uses = (c.uses || 0) + 1; save(); if (cardSort() === 'use') render(); }
+    openSheet(c.code ? { type: 'card', id: c.id } : { type: 'edit', d: draftOf(c) });
+  },
   edit: () => openSheet({ type: 'edit', d: draftOf(cardById(ui.sheet.id)) }),
   color(el) { ui.sheet.d.color = el.dataset.v; renderSheet(); },
   cicon(el) { ui.sheet.d.icon = el.dataset.v; renderSheet(); },
@@ -690,7 +685,7 @@ const ACT = {
     let c = d.id && cardById(d.id);
     if (c) Object.assign(c, v); else { c = { id: uid(), photos: [], ...v }; db.cards.push(c); }
     if (!save()) return;
-    ui.cat = ''; ui.sheet = code ? { type: 'card', id: c.id } : null; renderSheet(); render();
+    ui.sheet = code ? { type: 'card', id: c.id } : null; renderSheet(); render();
   },
   'card-del'() {
     const c = cardById(ui.sheet.id);
@@ -843,8 +838,9 @@ function endHold() {
   const { t, grid } = cdrag; cdrag = null;
   suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
   t.classList.remove('lifted'); t.style.transform = '';
-  const ids = [...grid.children].map(k => k.dataset.id), slots = db.cards.map((c, i) => (ids.includes(c.id) ? i : -1)).filter(i => i >= 0), by = new Map(db.cards.map(c => [c.id, c]));
-  ids.forEach((id, i) => { db.cards[slots[i]] = by.get(id); });
+  const ids = [...grid.querySelectorAll('.ctile')].map(k => k.dataset.id).filter(cardById), rest = db.cards.filter(c => !ids.includes(c.id)), by = new Map(db.cards.map(c => [c.id, c]));
+  const before = [...db.cards].sort(CARD_SORTS[cardSort()][1]).map(c => c.id).join();
+  if (ids.join() !== before) { db.cards = [...ids.map(id => by.get(id)), ...rest]; db.settings.cardSort = 'own'; }   // moved by hand: from now on it is your own order
   save(); render();
 }
 document.addEventListener('pointerup', endHold);
@@ -879,7 +875,7 @@ async function checkForUpdate() {
   try {
     const m = (await (await fetch('app.js?u=' + Date.now(), { cache: 'no-store' })).text()).match(/const BUILD_ID = '([^']+)'/);
     if (m && m[1] !== BUILD_ID && !ui.sheet) {
-      sessionStorage.setItem('cardme.ui', JSON.stringify({ ui: { tab: ui.tab, basket: ui.basket, shop: ui.shop, store: ui.store, cat: ui.cat, when: ui.when, ocat: ui.ocat, sort: ui.sort }, y: scroller().scrollTop }));
+      sessionStorage.setItem('cardme.ui', JSON.stringify({ ui: { tab: ui.tab, basket: ui.basket, shop: ui.shop, store: ui.store, when: ui.when, ocat: ui.ocat, sort: ui.sort }, y: scroller().scrollTop }));
       location.reload();
     }
   } catch (e) { /* offline */ }

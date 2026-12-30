@@ -149,10 +149,9 @@
 .brow.shop + .brow.shop::before { left: 118px; }
 .stile.all { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: none; } .stile.all .glyph { width: 28px; height: 28px; }
 h1 .stile { width: 66px; height: 42px; }
-/* filters as wide as their word, with the same space around each, so the bubble always fits */
 .seg button { text-align: center; white-space: nowrap; }
-.seg.fit button { flex: 1 1 auto; padding: 8px 6px; }
 .oholder { text-align: center; font-size: 16px; font-weight: 600; padding: 0 14px 14px; margin-top: -6px; color: #3A3A3E; overflow-wrap: anywhere; }
 .oedit { margin-top: 12px; }
 .atitle { text-align: center !important; text-wrap: balance; }
 .preview { display: grid; justify-items: center; }
+.barrow.one { grid-template-columns: 1fr; }
