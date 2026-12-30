@@ -56,7 +56,7 @@ const brandOf = k => BRANDS.find(b => b.key === k);
 const STORES = [
   { key: 'kaufland', name: 'Kaufland', card: 'Cu Kaufland Card' }, { key: 'lidl', name: 'Lidl', card: 'Cu Lidl Plus' },
   { key: 'penny', name: 'Penny', card: 'Cu PENNY Card' }, { key: 'auchan', name: 'Auchan', card: '' },
-  { key: 'mega', name: 'Mega Image', card: 'Cu cardul Connect' }, { key: 'carrefour', name: 'Carrefour', card: '', leaflet: true },
+  { key: 'mega', name: 'Mega Image', card: 'Cu cardul Connect' }, { key: 'carrefour', name: 'Carrefour', card: '' },
   { key: 'ladoipasi', name: 'La Doi Pași', card: 'Doar prin aplicația LaDoiPași' },
 ];
 const storeOf = k => STORES.find(s => s.key === k);

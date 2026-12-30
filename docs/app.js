@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.9';
+const VERSION = '2.0';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-163638';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-165904';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------

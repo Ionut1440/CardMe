@@ -9,6 +9,7 @@ import math
 import pathlib
 import re
 import sys
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -64,10 +65,26 @@ CATS = [
     ('fructe', r'\bmere\b|banane|portocal|clementin|mandarin|lamai|limes|struguri|capsuni|\bkiwi\b|ananas|avocado|rosii|cartof|ceap|usturoi|morcov|ardei|castravet|salata|ciuperc|varza|broccoli|conopida|dovlec|vinete|legume|fructe|\bpere\b|\brodi|mango|pomelo|grapefruit|spanac|telina|floare|flori|buchet'),
 ]
 CATS = [(k, re.compile(rx)) for k, rx in CATS]
+SURE = [(k, re.compile(rx)) for k, rx in [            # looked at first: words that say what it is, whatever else is in the name
+    ('animale', r'^(hrana (uscata|umeda)|recompense) .*(cain|\bcani\b|pisic)'),
+    ('casa', r'^(bol|cos|set x? ?\d* ?tavi\w*|caserola) (?!cu )'),
+    ('paine', r'^cozonac'),
+    ('bauturi', r'^apa (?!micelar|termal|oxigenat|de (toaleta|parfum|gura|calcat|colonie))'),
+    ('dulciuri', r'^(panett?one|torta|tiramisu|piscot|arahide|migdale)'),
+    ('peste', r'^(hering|sardelut|sprot|midii|biban)'),
+    ('lactate', r'^(gorgonzola|parm+igg?iano|grana padano|camembert)'),
+    ('mezeluri', r'^(bresaola|jamon|jambon)'),
+    ('fructe', r'^(pepene|pastarnac|sfecla|sparanghel|telina)'),
+    ('alcool', r'jagermeister'),
+]]
 
 
 def category(name, hint=''):
     n, h = norm(name), norm(hint)
+    if not n.startswith('sos '):
+        for k, rx in SURE:
+            if rx.search(n):
+                return k
     if re.search(r'conserv|muraturi|\bsos\b|\bsupa\b', n):
         return 'bacanie'
     for k, rx in CATS:
@@ -82,7 +99,7 @@ def category(name, hint=''):
 def item(i, name, price, unit='', old=None, card=False, base=None, frm='', to='', img='', hint='', url='', page=None):
     """price = what you pay; card = only with the store's card (base = the price without the card)."""
     price = round(float(price), 2)
-    o = {'i': str(i), 'n': ws(name), 'p': price, 'c': category(name, hint)}
+    o = {'i': str(i), 'n': ws(re.sub(r'\s*Disponibil din [\d.]+', '', name)), 'p': price, 'c': category(name, hint)}
     if ws(unit):
         o['u'] = ws(unit)
     if old and float(old) > price:
@@ -184,24 +201,45 @@ def penny():
 
 # ---------- Auchan: the shop's public catalogue, only the national-leaflet products with a real discount ----------
 def auchan():
-    api = 'https://www.auchan.ro/api/catalog_system/pub/products/search?fq=productClusterIds:11663&O=OrderByBestDiscountDESC'
+    """everything reduced on auchan.ro: each department, biggest reduction first, until the reductions end"""
+    api = 'https://www.auchan.ro/api/catalog_system/pub/'
+    skip = {'Servicii', 'Excludere pungi', 'Nomenclator offline', 'Sarbatoarea Pastelui'}
+    deps = [d['id'] for d in json.loads(get(api + 'category/tree/1')) if d['name'] not in skip]
 
-    def page(k):
-        return json.loads(get(f'{api}&_from={k * 50}&_to={k * 50 + 49}'))
-    out = {}
-    with cf.ThreadPoolExecutor(4) as ex:
-        for prods in ex.map(page, range(30)):
+    def page(q, k):
+        for wait in (1, 3, 8, 0):                      # the shop's site fails now and then; asking again works
+            try:
+                return json.loads(get(f'{api}products/search?{q}&O=OrderByBestDiscountDESC&_from={k * 50}&_to={k * 50 + 49}'))
+            except Exception:
+                if not wait:
+                    raise
+                time.sleep(wait)
+
+    def department(q):
+        out = {}
+        for k in range(50):                            # the shop gives at most 2500 products per question
+            prods, some = page(q, k), False
             for x in prods:
                 it = x['items'][0]
                 o = it['sellers'][0]['commertialOffer']
-                if not o.get('AvailableQuantity') or not o['Price'] or o['ListPrice'] <= o['Price']:
+                if not o['Price'] or o['ListPrice'] <= o['Price']:
+                    continue
+                some = True
+                if not o.get('AvailableQuantity'):
                     continue
                 to = (o.get('PriceValidUntil') or '')[:10]
                 img = (it.get('images') or [{}])[0].get('imageUrl', '')
                 out[x['productId']] = item('a' + x['productId'], x['productName'], o['Price'], '', o['ListPrice'], False, None, '',
                                            '' if to.startswith('20') and to > '2090' else to,
                                            re.sub(r'(/ids/\d+)/', r'\1-240-240/', img), ' '.join(x['categories'][-1:]), x.get('link', ''))
-    return list(out.values()), 'https://www.auchan.ro/promotii'
+            if not some or len(prods) < 50:
+                break
+        return out
+    out = {}
+    with cf.ThreadPoolExecutor(4) as ex:
+        for d in ex.map(department, ['fq=productClusterIds:11663'] + [f'fq=C:/{d}/' for d in deps]):
+            out.update(d)
+    return [x for x in out.values() if x.get('d')], 'https://www.auchan.ro/promotii'
 
 
 # ---------- leaflets (PDF with real text): product name <-> price by position, checked with the unit price ----------
@@ -507,10 +545,48 @@ def mega(pdf=None):
     return out, link, [{'n': 'Catalog', 'f': min(x['f'] for x in out), 't': max(x['t'] for x in out), 'l': link, 'pages': leaf}] if leaf and out else []
 
 
-# ---------- Carrefour: the leaflet has product names, but not which price belongs to which -> pages to look through ----------
+# ---------- Carrefour: the two food leaflets (Hipermarket, Market); the products are read from the pages, see carrefour.py ----------
+def carrefour_offers(cats, texts):
+    """the pages are read again only when the leaflets change"""
+    f = OUT / 'carrefour.json'
+    old = json.loads(f.read_text('utf8')) if f.exists() else {}
+    try:
+        import carrefour as reader
+        key = f'{reader.VERSION} ' + ' '.join(c['l'] for c in cats)
+        if old.get('read') == key and old['items']:
+            return old['items'], key
+        found = {}
+        for c, tx in zip(cats, texts):
+            for g, (page, offers) in enumerate(zip(c['pages'], reader.read([(p['b'].replace('-at1600', '-at2000'), t) for p, t in zip(c['pages'], tx)], get)), 1):
+                head = next((s for s in tx[g - 1].split('\n') if s.isupper() and len(s) > 4), '')
+                for q in offers:
+                    k = (norm(q['name']), q['p'])
+                    if k in found:
+                        found[k][1].add(c['n'])
+                        continue
+                    x = item(f"c{c['f']}-{len(found)}", q['name'], q['p'], q['size'], q['o'], False, None, c['f'], c['t'], '', head, c['l'], g)
+                    if q.get('d'):
+                        x['d'] = q['d']
+                    if q.get('w'):
+                        x['w'] = 1
+                    found[k] = (x, {c['n']})
+        whole = {c['n']: (norm(' '.join(' '.join(tx).split())), [reader.text_prices(t) for t in tx]) for c, tx in zip(cats, texts)}
+        for x, shops in found.values():               # only in the leaflet of one kind of shop
+            lei, bani = f"{x['p']:.2f}".split('.')
+            for n, (words, prices) in whole.items():
+                if norm(x['n']) in words and any(x['p'] in v or (lei in d and bani in d) for v, d in prices):
+                    shops.add(n)
+            if len(shops) < len(cats):
+                x['u'] = ' · '.join(filter(None, [x.get('u'), *shops]))
+        return [x for x, _ in found.values()], key
+    except (ImportError, OSError) as e:               # no picture reader on this computer
+        print('carrefour pages not read:', e)
+        return [x for x in old.get('items', []) if x.get('l') in [c['l'] for c in cats]], old.get('read', '')
+
+
 def carrefour():
     src = html.unescape(text('https://carrefour.ro/corporate/cataloage/'))
-    cats, seen = [], set()
+    cats, texts, seen = [], [], set()
     for m in re.finditer(r'\{"id":\d+,"title":"[^"]*","store_type_id"', src):
         c = json_after(src, m.start())
         a, b = ('-'.join(reversed(c[k].split('-'))) for k in ('start_date', 'end_date'))
@@ -518,15 +594,18 @@ def carrefour():
             continue
         seen.add(c['id'])
         slug = re.sub(r'/page/\d+.*', '', c['catalog_link'])
-        pages = []
+        pages, tx = [], []
         for s in json.loads(get(slug + '/spreads.json')):
             for p in s['pages']:
                 im = p['images']
                 pages.append({'s': 'https://view.publitas.com' + im['at600'], 'b': 'https://view.publitas.com' + im['at1600']})
+                tx.append(p.get('text') or '')
+        texts.append(tx)
         cats.append({'n': 'Hipermarket' if c['type']['name'] == 'Hipermarket' else ws(c['type']['name']), 'f': a, 't': b, 'l': slug, 'pages': pages})
     if not cats:
         raise RuntimeError('no food leaflet found')
-    return cats, 'https://carrefour.ro/corporate/cataloage'
+    items, key = carrefour_offers(cats, texts)
+    return items, 'https://carrefour.ro/corporate/cataloage', cats, {'read': key}
 
 
 STORES = {'kaufland': kaufland, 'lidl': lidl, 'penny': penny, 'auchan': auchan, 'ladoipasi': ladoipasi, 'mega': mega, 'carrefour': carrefour}
@@ -537,19 +616,18 @@ def run(key):
     old = json.loads(f.read_text('utf8')) if f.exists() else None
     try:
         data, link, *more = STORES[key]()
-        if key == 'carrefour':
-            new = {'updated': NOW.isoformat()[:16], 'link': link, 'items': [], 'catalogs': data}
-        else:
-            data = [x for x in data if not x.get('t') or x['t'] >= TODAY]
-            if not data and key != 'ladoipasi':
-                raise RuntimeError('no offers found')
-            if '--debug' not in sys.argv:
-                for x in data:
-                    x.pop('_sure', None)
-            data.sort(key=lambda x: (-x.get('d', 0), x['n']))
-            new = {'updated': NOW.isoformat()[:16], 'link': link, 'items': data}
-            if more and more[0]:
-                new['catalogs'] = more[0]
+        data = [x for x in data if not x.get('t') or x['t'] >= TODAY]
+        if not data and key not in ('ladoipasi', 'carrefour'):
+            raise RuntimeError('no offers found')
+        if '--debug' not in sys.argv:
+            for x in data:
+                x.pop('_sure', None)
+        data.sort(key=lambda x: (-x.get('d', 0), x['n']))
+        new = {'updated': NOW.isoformat()[:16], 'link': link, 'items': data}
+        if more and more[0]:
+            new['catalogs'] = more[0]
+        if len(more) > 1:
+            new.update(more[1])
         f.write_text(json.dumps(new, ensure_ascii=False, separators=(',', ':')), 'utf8')
         return key, len(data), 'ok'
     except Exception as e:                      # keep yesterday's file; the app hides what has expired

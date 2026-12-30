@@ -17,7 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: pip install -q pymupdf
+      - run: pip install -q pymupdf pillow numpy opencv-python-headless
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ron   # reads the Carrefour pages
       - run: python tools/oferte.py
       - name: Save
         env:
