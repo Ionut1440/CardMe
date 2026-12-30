@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '2.0';
+const VERSION = '2.1';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-165904';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-170957';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -71,7 +71,7 @@ function fix(d) {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch (e) { toast('Memoria telefonului e plină'); return false; }
 }
-const ui = { tab: 'cards', store: '', ocat: '', sort: 'd', when: 'now', basket: null, shop: null, sheet: null, searching: false, searchQ: '', searchFilter: null, limit: 60 };
+const ui = { tab: 'cards', store: '', ocat: '', sort: 'd', when: 'now', basket: null, shop: null, sheet: null, searching: false, searchQ: '', searchFilter: null, searchMore: {}, limit: 60 };
 const cardById = id => db.cards.find(c => c.id === id);
 const basketOf = k => (db.baskets[k] ||= []);
 const catOf = k => CARD_CATS.find(c => c[0] === k) || CARD_CATS[CARD_CATS.length - 1];
@@ -358,29 +358,39 @@ const inScope = k => ui.tab === k || ui.tab === 'settings';
 const recents = () => (db.recents[ui.tab] ||= []);
 const SEARCH_HINT = { cards: 'Caută un card', offers: 'Caută o ofertă', baskets: 'Caută în coșuri' };
 const basketHits = ok => STORES.map(st => { const l = basketOf(st.key).filter(b => ok(b, st)); return l.length ? `<div class="sl-title">${st.name}</div><div class="group">${l.map(b => basketRow(st.key, b)).join('')}</div>` : ''; }).join('');
-const LIM = 80;
-const offerGroup = l => `<div class="group">${l.slice(0, LIM).map(x => offerRow(x, true)).join('')}</div>${l.length > LIM ? `<div class="footnote">Primele ${LIM} din ${f0.format(l.length)}</div>` : ''}`;
+// found offers, one group per shop, so a shop with thousands of products does not hide the others; l is already sorted
+const FEW = 5;
+const offerGroups = l => STORES.map(st => ({ st, own: l.filter(x => x.s === st.key) })).filter(x => x.own.length).map(({ st, own }) => {
+  const most = ui.searchMore[st.key] || FEW, n = own.length <= most + 2 ? own.length : most;
+  return `<div class="sl-title">${st.name}</div><div class="group">${own.slice(0, n).map(x => offerRow(x, false)).join('')}${own.length > n ? `<button class="linkrow smore" data-act="smore" data-v="${st.key}">Încă ${count(own.length - n, 'ofertă', 'oferte')}</button>` : ''}</div>`;
+}).join('');
 function searchLayerHtml() {
   if (ui.searchFilter) {
     const f = S_FILTERS.find(x => x.k === ui.searchFilter), l = f.items();
-    return `<div class="sl-in"><button class="sl-active" data-act="filter-clear">${f.label} <span>✕</span></button></div><div class="mt"></div>${l.length ? offerGroup(l) : emptyHtml('raion', 'Nicio ofertă aici')}`;
+    return `<div class="sl-in"><button class="sl-active" data-act="filter-clear">${f.label} <span>✕</span></button></div>${l.length ? offerGroups(l) : emptyHtml('raion', 'Nicio ofertă aici')}`;
   }
   const words = norm(ui.searchQ).split(/\s+/).filter(Boolean);
   if (words.length) {
     const byName = inScope('cards') ? bestNames(db.cards, ui.searchQ) : [], cs = !inScope('cards') ? [] : [...byName, ...db.cards.filter(c => !byName.includes(c) && words.every(w => norm(catOf(c.cat)[1] + ' ' + (c.note || '')).includes(w)))];
     const more = !inScope('cards') ? [] : bestNames(BRANDS.filter(b => !db.cards.some(c => c.brand === b.key)), ui.searchQ).slice(0, 5);
-    const score = x => (x.q.startsWith(words[0]) ? 2 : new RegExp('(^|[^a-z])' + words[0].replace(/[^a-z0-9]/g, '.')).test(x.q) ? 1 : 0);
+    // "bere" is a word of the name, and most names that begin with it are drinks -> beers first, "bere" inside other products after
+    const asWord = new RegExp('(^|[^a-z])' + words[0].replace(/[^a-z0-9]/g, '.'));
     const all = tight(ui.searchQ);
+    const joined = new RegExp('(^|[^a-z0-9])' + all.split('').join('[^a-z0-9]*'));      // "cocacola" is "coca-cola", but "coca" is not "delaCO CAscaval"
     const pool = inScope('offers') ? offers.items : [];
-    let hits = pool.filter(x => words.every(w => (w.length < 3 ? (' ' + x.q).includes(' ' + w) : x.q.includes(w))) || (all.length > 3 && x.z.includes(all)));
+    let hits = pool.filter(x => words.every(w => (w.length < 3 ? (' ' + x.q).includes(' ' + w) : x.q.includes(w))) || (all.length > 3 && x.z.includes(all) && joined.test(x.q)));
     if (!hits.length) hits = pool.filter(x => words.every(w => (w.length > 2 && x.q.includes(w)) || x.q.split(/[^a-z0-9]+/).some(v => near(v, w))));
-    const os = hits.sort((a, b) => running(b) - running(a) || score(b) - score(a) || (b.d || 0) - (a.d || 0));
+    const kinds = {};
+    hits.forEach(x => { if (x.q.startsWith(words[0])) kinds[x.c] = (kinds[x.c] || 0) + 1; });
+    const kind = Object.keys(kinds).sort((a, b) => kinds[b] - kinds[a])[0];
+    const score = new Map(hits.map(x => [x, (running(x) ? 4 : 0) + (asWord.test(x.q) ? 1 + (x.c === kind) : 0)]));
+    const os = hits.sort((a, b) => score.get(b) - score.get(a) || (b.d || 0) - (a.d || 0));
     const shops = bestNames(STORES, ui.searchQ, 3);
     const inB = (b, st) => shops.includes(st) || words.every(w => { const q = norm(b.n); return (w.length < 3 ? (' ' + q).includes(' ' + w) : q.includes(w)) || q.split(/[^a-z0-9]+/).some(v => near(v, w)); });
     const part = (title, html) => (html ? `<div class="sl-title">${title}</div>${html}` : '');
     return part('Carduri', cs.length && `<div class="group">${cs.map(cardRow).join('')}</div>`)
       + part('Card nou', more.length && `<div class="group">${more.map(brandRow).join('')}</div>`)
-      + part('Oferte', os.length && offerGroup(os)) + (inScope('baskets') ? basketHits(inB) : '') || emptyHtml('search', 'Nimic găsit');
+      + offerGroups(os) + (inScope('baskets') ? basketHits(inB) : '') || emptyHtml('search', 'Nimic găsit');
   }
   const chips = inScope('offers') ? S_FILTERS.map(f => [f, f.items().length]).filter(x => x[1]) : [], rec = recents();
   return (chips.length ? `<div class="sl-in"><div class="sl-title">Sugestii</div><div class="sl-chips">${chips.map(([f, n]) => `<button data-act="sugg" data-v="${f.k}">${f.label} <b>${f0.format(n)}</b></button>`).join('')}</div></div>` : '')
@@ -396,7 +406,7 @@ function enterSearch() {
   updateSearchLayer();
 }
 function exitSearch() {
-  ui.searching = false; ui.searchQ = ''; ui.searchFilter = null;
+  ui.searching = false; ui.searchQ = ''; ui.searchFilter = null; ui.searchMore = {};
   document.getElementById('gsearch')?.blur();
   render();
   const b = document.querySelector('#app .screen-body');
@@ -772,9 +782,10 @@ const ACT = {
     db = fix({}); save(); applyTheme('auto'); try { await idb('readwrite', s => s.clear()); } catch (e) { /* ignore */ } render(); toast('Datele au fost șterse');
   } }]),
   'search-cancel': exitSearch,
-  sugg(el) { ui.searchFilter = el.dataset.v; document.getElementById('gsearch')?.blur(); updateSearchLayer(); },
-  'filter-clear'() { ui.searchFilter = null; updateSearchLayer(); },
-  recent(el) { ui.searchQ = el.dataset.v; document.getElementById('gsearch').value = ui.searchQ; updateSearchLayer(); },
+  sugg(el) { ui.searchMore = {}; ui.searchFilter = el.dataset.v; document.getElementById('gsearch')?.blur(); updateSearchLayer(); },
+  'filter-clear'() { ui.searchMore = {}; ui.searchFilter = null; updateSearchLayer(); },
+  smore(el) { ui.searchMore[el.dataset.v] = (ui.searchMore[el.dataset.v] || FEW) + 60; updateSearchLayer(); },
+  recent(el) { ui.searchMore = {}; ui.searchQ = el.dataset.v; document.getElementById('gsearch').value = ui.searchQ; updateSearchLayer(); },
   'recent-del'(el) { recents().splice(+el.dataset.i, 1); save(); updateSearchLayer(); },
   'recent-clear'() { db.recents[ui.tab] = []; save(); updateSearchLayer(); },
 };
@@ -791,7 +802,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('input', ev => {
   const t = ev.target;
-  if (t.id === 'gsearch') { ui.searchQ = t.value; ui.searchFilter = null; updateSearchLayer(); return; }
+  if (t.id === 'gsearch') { ui.searchQ = t.value; ui.searchFilter = null; ui.searchMore = {}; updateSearchLayer(); return; }
   if (t.id === 'bq') { ui.sheet.q = t.value; document.getElementById('blist').innerHTML = brandListHtml(); return; }
   if (t.dataset.bind && ui.sheet?.type === 'edit') {
     const d = ui.sheet.d, k = t.dataset.bind;

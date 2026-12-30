@@ -155,3 +155,4 @@ h1 .stile { width: 66px; height: 42px; }
 .preview { display: grid; justify-items: center; }
 .barrow.one { grid-template-columns: 1fr; }
 .sl-title:not(:first-child) { margin-top: 22px; }
+.offer + .smore { border-top: .5px solid var(--line); }
