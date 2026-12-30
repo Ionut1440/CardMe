@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.1';
+const VERSION = '1.2';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-155123';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-155250';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -51,7 +51,7 @@ function fix(d) {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch (e) { toast('Memoria telefonului e plină'); return false; }
 }
-const ui = { tab: 'cards', cat: '', store: '', ocat: '', sort: 'd', when: 'now', basket: null, sheet: null, searching: false, searchQ: '', searchFilter: null, limit: 60 };
+const ui = { tab: 'cards', cat: '', store: '', ocat: '', sort: 'd', when: 'now', basket: null, shop: null, sheet: null, searching: false, searchQ: '', searchFilter: null, limit: 60 };
 const cardById = id => db.cards.find(c => c.id === id);
 const basketOf = k => (db.baskets[k] ||= []);
 const catOf = k => CARD_CATS.find(c => c[0] === k) || CARD_CATS[CARD_CATS.length - 1];
@@ -256,10 +256,15 @@ function screenCards() {
       : emptyHtml('carduri', 'Niciun card', `<div class="btnrow"><button class="btn" data-act="scan-any">${g('scan')}Scanează</button><button class="btn light" data-act="photo-any">${g('image')}Din poză</button></div>`));
 }
 function screenOffers() {
-  let h = mainHead('Oferte', '');
-  if (!offers.loaded) return h + emptyHtml('raion', 'Se încarcă ofertele');
-  h += fullRows(STORES.map(s => `<button class="sbtn ${ui.store === s.key ? 'on' : ''}" data-act="store" data-v="${s.key}" style="${tileStyle(s)}">${mark(s)}</button>`), 'sgrid' + (ui.store ? ' some' : ''), 2);
+  if (!ui.shop) {   // the shops, one under the other
+    const now = offers.items.filter(running), row = (key, name, tile, sub) => `<button class="brow shop" data-act="shop" data-v="${key}">${tile}<span class="bn">${name}<small>${sub}</small></span><span class="chev">${ICON.chev}</span></button>`;
+    const sub = s => { const n = now.filter(x => x.s === s.key).length; return !offers.loaded ? 'Se încarcă' : s.leaflet ? (offers.catalogs.length ? count(offers.catalogs.length, 'catalog', 'cataloage') : 'Niciun catalog acum') : n ? count(n, 'ofertă', 'oferte') : 'Nicio ofertă acum'; };
+    return mainHead('Oferte', '') + `<div class="group">${STORES.map(s => row(s.key, s.name, `<span class="stile" style="${tileStyle(s)}">${mark(s)}</span>`, sub(s))).join('')}</div>`
+      + (now.length ? `<div class="group mt">${row('all', 'Toate magazinele', `<span class="stile all">${g('raion')}</span>`, count(now.length, 'ofertă', 'oferte'))}</div>` : '');
+  }
   const s = storeOf(ui.store);
+  let h = `<div class="topbar"><button class="back" data-act="back">${ICON.back}Oferte</button><div class="right"></div></div><h1>${s ? `<span class="stile" style="${tileStyle(s)}">${mark(s)}</span>${s.name}` : 'Toate magazinele'}</h1>`;
+  if (!offers.loaded) return h + emptyHtml('raion', 'Se încarcă ofertele');
   if (s?.leaflet) {
     const cs = offers.catalogs;
     if (!cs.length) return h + emptyHtml('raion', 'Niciun catalog acum');
@@ -382,7 +387,7 @@ let moreObs = null;
 function render() {
   const app = document.getElementById('app'), y = scroller().scrollTop;
   let html = { cards: screenCards, offers: screenOffers, baskets: screenBaskets, settings: screenSettings }[ui.tab]();
-  const main = !ui.basket;
+  const main = !(ui.tab === 'baskets' ? ui.basket : ui.tab === 'offers' && ui.shop);
   if (main) html += `</div><div class="searchlayer" id="slayer">${ui.searching ? searchLayerHtml() : ''}</div>`;
   else ui.searching = false;
   app.innerHTML = html;
@@ -417,8 +422,8 @@ function renderTabbar() {
   if (!tabDrag) placePill(bar.querySelector(`button[data-tab="${ui.tab}"]`));
 }
 function switchTab(id) {
-  if (ui.tab === id && !ui.basket && !ui.searching) { scroller().scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  Object.assign(ui, { tab: id, basket: null, searching: false, searchQ: '', searchFilter: null, limit: 60 });
+  if (ui.tab === id && !ui.basket && !ui.shop && !ui.searching) { scroller().scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  Object.assign(ui, { tab: id, basket: null, shop: null, store: '', ocat: '', searching: false, searchQ: '', searchFilter: null, limit: 60 });
   render(); scroller().scrollTo(0, 0);
 }
 const openCategory = () => {};
@@ -654,7 +659,7 @@ const ACT = {
     const { pid, prev } = ui.sheet;
     ask('Ștergi poza? Nu se poate anula.', [{ label: 'Șterge', danger: true, run: async () => { const c = cardById(prev.id); c.photos = c.photos.filter(x => x !== pid); save(); ui.sheet = prev; renderSheet(); try { await idb('readwrite', s => s.delete(pid)); } catch (e) { /* ignore */ } } }]);
   },
-  store(el) { Object.assign(ui, { store: ui.store === el.dataset.v ? '' : el.dataset.v, limit: 60 }); render(); },
+  shop(el) { const v = el.dataset.v; Object.assign(ui, { shop: v, store: v === 'all' ? '' : v, ocat: '', when: 'now', limit: 60 }); render(); scroller().scrollTo(0, 0); },
   when(el) { ui.when = el.dataset.v; ui.limit = 60; render(); },
   leaf(el) { ui.leaf = +el.dataset.v; render(); },
   page: el => openSheet({ type: 'page', i: +el.dataset.i }),
@@ -679,7 +684,7 @@ const ACT = {
     save(); swapRow(el, x);
   },
   basket(el) { ui.basket = el.dataset.v; render(); scroller().scrollTo(0, 0); },
-  back() { ui.basket = null; render(); scroller().scrollTo(0, 0); },
+  back() { ui.basket = null; ui.shop = null; ui.store = ''; ui.ocat = ''; render(); scroller().scrollTo(0, 0); },
   quick: () => quickAdd(document.getElementById('quick')),
   tick(el) {
     const [, b] = itemById(el.dataset.id); b.done = !b.done; save(); render();
@@ -824,7 +829,7 @@ async function checkForUpdate() {
   try {
     const m = (await (await fetch('app.js?u=' + Date.now(), { cache: 'no-store' })).text()).match(/const BUILD_ID = '([^']+)'/);
     if (m && m[1] !== BUILD_ID && !ui.sheet) {
-      sessionStorage.setItem('cardme.ui', JSON.stringify({ ui: { tab: ui.tab, basket: ui.basket, store: ui.store, cat: ui.cat, when: ui.when, ocat: ui.ocat, sort: ui.sort }, y: scroller().scrollTop }));
+      sessionStorage.setItem('cardme.ui', JSON.stringify({ ui: { tab: ui.tab, basket: ui.basket, shop: ui.shop, store: ui.store, cat: ui.cat, when: ui.when, ocat: ui.ocat, sort: ui.sort }, y: scroller().scrollTop }));
       location.reload();
     }
   } catch (e) { /* offline */ }

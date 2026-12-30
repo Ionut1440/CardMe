@@ -139,3 +139,10 @@
 .ocard .oh .lg { height: 64px; width: 100%; max-width: 220px; }
 .ocard .oh:has(.lg) { border-bottom: 1px solid #E5E5EA; }
 .brand > span:last-child { color: var(--text); }
+/* the shops of the offers tab */
+#app > .seg { margin: 0 0 12px; }
+.brow.shop { padding: 9px 14px; font-size: 17px; }
+.brow.shop .stile { width: 92px; height: 50px; padding: 5px; } .brow.shop .stile .lg { height: 40px; }
+.brow.shop + .brow.shop::before { left: 118px; }
+.stile.all { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: none; } .stile.all .glyph { width: 28px; height: 28px; }
+h1 .stile { width: 66px; height: 42px; }
