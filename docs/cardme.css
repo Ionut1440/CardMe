@@ -151,7 +151,6 @@
 h1 .stile { width: 66px; height: 42px; }
 .seg button { text-align: center; white-space: nowrap; }
 .oholder { text-align: center; font-size: 16px; font-weight: 600; padding: 0 14px 14px; margin-top: -6px; color: #3A3A3E; overflow-wrap: anywhere; }
-.oedit { margin-top: 12px; }
 .atitle { text-align: center !important; text-wrap: balance; }
 .preview { display: grid; justify-items: center; }
 .barrow.one { grid-template-columns: 1fr; }

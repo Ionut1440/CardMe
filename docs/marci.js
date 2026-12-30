@@ -21,6 +21,8 @@ const BRANDS = [
   ['ropharma', 'Ropharma', 'farmacii', '#E30613', '#fff', 'heavy'], ['minifarm', 'Minifarm', 'farmacii', '#00A19A', '#fff', 'heavy'],
   ['springfarma', 'Spring Farma', 'farmacii', '#7AB800', '#fff', 'heavy'],
   ['hm', 'H&M', 'moda', '#F0F0F0', '#CC071E', 'ital', '', 'Code128'], ['ca', 'C&A', 'moda', '#fff', '#E3000F', 'heavy'], ['waikiki', 'LC Waikiki', 'moda', '#0055A4', '#fff', 'heavy'],
+  ['zara', 'Zara', 'moda', '#fff', '#111', 'serif', 'ZARA'], ['bershka', 'Bershka', 'moda', '#fff', '#111', 'heavy', 'BERSHKA'], ['pullbear', 'Pull&Bear', 'moda', '#fff', '#111', 'cond', 'PULL&BEAR'],
+  ['stradivarius', 'Stradivarius', 'moda', '#fff', '#111', 'serif'], ['massimodutti', 'Massimo Dutti', 'moda', '#fff', '#111', 'serif'], ['mango', 'Mango', 'moda', '#fff', '#111', 'wide', 'MANGO'], ['sinsay', 'Sinsay', 'moda', '#fff', '#111', 'heavy', 'sinsay'],
   ['pepco', 'Pepco', 'moda', '#0A4DA2', '#fff', 'heavy', 'PEPCO'], ['newyorker', 'New Yorker', 'moda', '#111', '#fff', 'cond', 'NEW YORKER'],
   ['reserved', 'Reserved', 'moda', '#111', '#fff', 'wide', 'RESERVED'], ['ccc', 'CCC', 'moda', '#F47A00', '#fff', 'heavy'], ['deichmann', 'Deichmann', 'moda', '#00853E', '#fff', 'heavy', 'DEICHMANN'],
   ['humanic', 'Humanic', 'moda', '#D6001C', '#fff', 'heavy', 'HUMANIC'], ['takko', 'Takko', 'moda', '#E2001A', '#fff', 'heavy', 'TAKKO'], ['tezyo', 'Tezyo', 'moda', '#111', '#fff', 'wide', 'TEZYO'],
@@ -46,7 +48,7 @@ const BRANDS = [
   ['flyingblue', 'Flying Blue', 'calatorii', '#0A1E5E', '#fff', 'heavy'], ['milesmore', 'Miles & More', 'calatorii', '#0B2341', '#fff', 'heavy'],
 ].map(([key, name, cat, bg, fg, st, mark, fmt]) => ({ key, name, cat, bg, fg, st, mark: mark || name, fmt: fmt || '' }));
 // shops with a logo file; the colour is the tile behind it when it isn't white
-const LOGOS = new Set('5togo altex animax annabella auchan bodyshop bricodepot burgerking ca calzedonia carrefour catena ccc cinemacity cineplexx decathlon dedeman deichmann diverta dm dona douglas drmax emag flanco helpnet hervis hm hornbach humanic humanitas ikea intersport intimissimi jumbo jysk kaufland kfc ladoipasi leroymerlin lidl lukoil mcdonalds mega metro milesmore minifarm mobexpert mol newyorker noriel notino officeshoes omv otter peekcloppenburg penny pepco petrom profi reserved rituals rompetrol ropharma selgros sephora smyk socar springfarma starbucks takko tedscoffee tei tezyo waikiki worldclass xxxlutz yvesrocher'.split(' '));
+const LOGOS = new Set('bershka mango massimodutti pullbear sinsay stradivarius zara 5togo altex animax annabella auchan bodyshop bricodepot burgerking ca calzedonia carrefour catena ccc cinemacity cineplexx decathlon dedeman deichmann diverta dm dona douglas drmax emag flanco helpnet hervis hm hornbach humanic humanitas ikea intersport intimissimi jumbo jysk kaufland kfc ladoipasi leroymerlin lidl lukoil mcdonalds mega metro milesmore minifarm mobexpert mol newyorker noriel notino officeshoes omv otter peekcloppenburg penny pepco petrom profi reserved rituals rompetrol ropharma selgros sephora smyk socar springfarma starbucks takko tedscoffee tei tezyo waikiki worldclass xxxlutz yvesrocher'.split(' '));
 const LOGO_BG = { ikea: '#0058AB', jysk: '#034694', lidl: '#0050AA', metro: '#014171', officeshoes: '#000', penny: '#CD1414' };
 const brandOf = k => BRANDS.find(b => b.key === k);
 

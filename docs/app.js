@@ -1,9 +1,9 @@
 'use strict';
 /* CardMe – loyalty cards, supermarket offers and one basket per store. Everything you save stays on this device. */
 const KEY = 'cardme.data.v1';
-const VERSION = '1.8';
+const VERSION = '1.9';
 const BUILD_DATE = '30 decembrie 2026';
-const BUILD_ID = '20261230-163241';   // set by tools/publish.ps1 on every publish
+const BUILD_ID = '20261230-163638';   // set by tools/publish.ps1 on every publish
 const TRASH_DAYS = 30;
 
 // ---------- helpers ----------
@@ -21,7 +21,8 @@ const oneOff = (a, b) => {   // the same word up to one wrong, missing, extra or
 };
 const near = (word, q) => q.length > 3 && [q.length - 1, q.length, q.length + 1].some(n => n <= word.length && oneOff(word.slice(0, n), q));
 function matchName(name, q) {   // 0 = no, more = better
-  const t = tight(name), k = tight(q), ws = norm(name).split(/[^a-z0-9]+/).filter(Boolean);
+  const t = tight(name), k = tight(norm(q).replace(/ (and|si) /g, ' ')),   // "pull and bear" = Pull&Bear
+    ws = norm(name).split(/[^a-z0-9]+/).filter(Boolean);
   if (!k) return 0;
   if (t.startsWith(k)) return 5;
   if (ws.some(w => w.startsWith(k))) return 4;
@@ -471,10 +472,9 @@ const SHEETS = {
   card() {
     const c = cardById(ui.sheet.id), l = look(c);
     return panel('Închide', c.name, '', `<div class="ocard"><div class="oh" style="background:${l.bg};color:${l.fg}">${mark(c)}</div>${codeBox(c, 'data-act="full"')}<div class="onum">${esc(spaced(c.code))}</div>${c.holder ? `<div class="oholder">${esc(c.holder)}</div>` : ''}</div>
-      <button class="btn light block oedit" data-act="edit">${g('pencil')}Editează cardul</button>
       ${c.note ? `<div class="sec-title">Notiță</div><div class="group"><div class="note">${esc(c.note)}</div></div>` : ''}
       ${c.photos?.length ? `<div class="sec-title">Poze</div><div class="photos">${c.photos.map(p => `<button data-act="photo-open" data-id="${p}"><img data-photo="${p}" alt=""></button>`).join('')}</div>` : ''}
-      <div class="group mt">${(c.photos?.length || 0) < 4 ? `<button class="linkrow" data-act="photo-add">${g('camera')}Adaugă o poză</button>` : ''}<button class="linkrow" style="color:var(--red)" data-act="card-del">${g('trash')}Șterge cardul</button></div>`);
+      <div class="group mt"><button class="linkrow oedit" data-act="edit">${g('pencil')}Editează cardul</button>${(c.photos?.length || 0) < 4 ? `<button class="linkrow" data-act="photo-add">${g('camera')}Adaugă o poză</button>` : ''}<button class="linkrow" style="color:var(--red)" data-act="card-del">${g('trash')}Șterge cardul</button></div>`);
   },
   'new'() {
     return panel('Renunță', 'Card nou', '', `
